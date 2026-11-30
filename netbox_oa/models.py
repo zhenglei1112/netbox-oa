@@ -1,3 +1,4 @@
+from datetime import time
 from uuid import uuid4
 
 from django.conf import settings
@@ -760,3 +761,86 @@ class MaintenanceLink(MaintenanceChangeLogMixin, ChangeLoggedModel):
                 fields=("order", "object_type", "object_id"), name="oa_order_link"
             )
         ]
+
+
+class MaintenancePushPreference(models.Model):
+    _netbox_private = True
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="oa_push_preference",
+        verbose_name="用户",
+    )
+    enabled = models.BooleanField(default=False, verbose_name="启用消息推送")
+    bark_device_key = models.CharField(
+        max_length=255, blank=True, verbose_name="Bark 设备 Key"
+    )
+    window_enabled = models.BooleanField(default=False, verbose_name="限制推送时段")
+    window_start = models.TimeField(default=time(8, 30), verbose_name="允许推送开始时间")
+    window_end = models.TimeField(default=time(18, 0), verbose_name="允许推送结束时间")
+    delay_outside_window = models.BooleanField(
+        default=True, verbose_name="禁止时段结束后延迟推送"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "消息推送设置"
+        verbose_name_plural = "消息推送设置"
+
+    def clean(self):
+        super().clean()
+        self.bark_device_key = (self.bark_device_key or "").strip()
+        if self.bark_device_key and any(
+            ch.isspace() or ch in "/?#" for ch in self.bark_device_key
+        ):
+            raise ValidationError(
+                {"bark_device_key": "请仅填写 Bark 设备 Key，不要包含服务器地址、斜杠或空格。"}
+            )
+        if self.enabled and not self.bark_device_key:
+            raise ValidationError({"bark_device_key": "启用消息推送时请填写 Bark 设备 Key。"})
+        if self.window_enabled and self.window_start == self.window_end:
+            raise ValidationError({"window_end": "允许推送的开始时间与结束时间不能相同。"})
+
+
+class MaintenancePushDelivery(models.Model):
+    _netbox_private = True
+
+    REASON_CHOICES = (
+        ("assigned", "节点流转"),
+        ("returned", "退回补正"),
+        ("transferred", "任务转办"),
+    )
+    STATUS_CHOICES = (
+        ("pending", "待发送"),
+        ("sent", "已发送"),
+        ("skipped", "已跳过"),
+        ("failed", "发送失败"),
+    )
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="oa_push_deliveries",
+    )
+    task = models.ForeignKey(
+        MaintenanceTask,
+        on_delete=models.CASCADE,
+        related_name="push_deliveries",
+    )
+    reason = models.CharField(max_length=20, choices=REASON_CHOICES, default="assigned")
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default="pending", db_index=True
+    )
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    url = models.CharField(max_length=500, blank=True)
+    scheduled_for = models.DateTimeField(db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("scheduled_for", "pk")
+        verbose_name = "消息推送记录"
+        verbose_name_plural = "消息推送记录"

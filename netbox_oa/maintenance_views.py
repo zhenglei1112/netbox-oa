@@ -1,5 +1,7 @@
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
+from unicodedata import name as unicode_name
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -38,6 +40,7 @@ from .maintenance_forms import (
     MaintenanceOrderEditForm,
     MaintenanceOrderForm,
     MaintenancePolicyForm,
+    MaintenancePushPreferenceForm,
     MaintenanceScanUploadForm,
 )
 from .maintenance_materials import (
@@ -52,11 +55,13 @@ from .maintenance_materials import (
 )
 from .maintenance_payments import payment_context
 from .maintenance_presentation import InboxPresentation
+from .maintenance_push import BarkPushError, send_test_push
 from .maintenance_v2 import handling_guide
 from .models import (
     MaintenanceDocument,
     MaintenanceOrder,
     MaintenancePolicy,
+    MaintenancePushPreference,
     MaintenanceTask,
 )
 from .services import _allowed
@@ -83,6 +88,34 @@ def personal_todo_tasks(user, tasks=None):
         Q(assigned_user=user)
         | Q(assigned_user__isnull=True, assigned_group__in=user.groups.all())
     )
+
+
+def requester_shortcuts(orders):
+    requesters = orders.order_by().values_list(
+        "requester_id", "requester__first_name", "requester__last_name", "requester__username"
+    ).distinct()
+    shortcuts = []
+    for requester_id, first_name, last_name, username in requesters:
+        first_name, last_name = first_name.strip(), last_name.strip()
+        full_name = " ".join(filter(None, (first_name, last_name))) or username
+        # Chinese names in the workbench are displayed surname first.
+        if unicode_name(full_name[0], "").startswith("CJK UNIFIED IDEOGRAPH"):
+            surname = first_name if first_name and last_name else full_name[0]
+        else:
+            surname = last_name or full_name[0].upper()
+        shortcuts.append({
+            "id": str(requester_id), "name": full_name, "surname": surname, "username": username,
+        })
+    surnames = Counter(item["surname"] for item in shortcuts)
+    names = Counter(item["name"] for item in shortcuts)
+    for item in shortcuts:
+        username = item.pop("username")
+        surname = item.pop("surname")
+        full_name = item["name"]
+        item["label"] = full_name[-1] if surnames[surname] > 1 else surname[0]
+        if names[full_name] > 1:
+            item["name"] = f"{full_name}（{username}）"
+    return sorted(shortcuts, key=lambda item: (item["label"].casefold(), item["name"].casefold()))
 
 
 def presentation(
@@ -567,6 +600,51 @@ class MaintenanceGuidePreferenceView(LoginRequiredMixin, View):
         return JsonResponse({"collapsed": collapsed == "true"})
 
 
+class MaintenancePushPreferenceView(LoginRequiredMixin, View):
+    template_name = "netbox_oa/maintenance/push_preference.html"
+
+    def _preference(self, user):
+        return (
+            MaintenancePushPreference.objects.filter(user=user).first()
+            or MaintenancePushPreference(user=user)
+        )
+
+    def _render(self, request, form, status=200):
+        return render(
+            request,
+            self.template_name,
+            {"form": form},
+            status=status,
+        )
+
+    def get(self, request):
+        form = MaintenancePushPreferenceForm(instance=self._preference(request.user))
+        return self._render(request, form)
+
+    def post(self, request):
+        preference = self._preference(request.user)
+        form = MaintenancePushPreferenceForm(request.POST, instance=preference)
+        if request.POST.get("action") == "test":
+            device_key = (
+                request.POST.get("bark_device_key") or preference.bark_device_key or ""
+            ).strip()
+            try:
+                send_test_push(request.user, device_key)
+            except (ValidationError, BarkPushError) as exc:
+                error = "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
+                messages.error(request, error)
+                return self._render(request, form, status=400)
+            messages.success(request, "测试推送已发送，请在 Bark 客户端查收。")
+            return self._render(request, form)
+        if form.is_valid():
+            saved = form.save(commit=False)
+            saved.user = request.user
+            saved.save()
+            messages.success(request, "消息推送设置已保存。")
+            return redirect("plugins:netbox_oa:maintenance_push_preference")
+        return self._render(request, form, status=400)
+
+
 class MaintenanceWorkbenchView(LoginRequiredMixin, View):
     def get(self, request, pk=None, action_form=None, action_error="", status=200):
         orders = MaintenanceOrder.objects.restrict(request.user, "view").select_related(
@@ -652,12 +730,26 @@ class MaintenanceWorkbenchView(LoginRequiredMixin, View):
             )
             filters &= Q(pk__in=matching.values("order_id"))
         query_params = request.GET.copy()
+        shortcuts = requester_shortcuts(groups[tab])
+        if len(shortcuts) < 2:
+            shortcuts = []
+        requester_id = request.GET.get("requester", "")
+        if (
+            shortcuts and requester_id.isascii() and requester_id.isdecimal()
+            and len(requester_id) <= 19 and 0 < int(requester_id) <= 2**63 - 1
+        ):
+            requester_id = str(int(requester_id))
+            filters &= Q(requester_id=requester_id)
+            query_params["requester"] = requester_id
+        else:
+            requester_id = ""
+            query_params.pop("requester", None)
         if filters:
             filtered = filtered.filter(filters)
             if tab_has_target and not filtered.filter(pk=selected.pk).exists():
                 filtered = groups[tab]
-                stage = query = node = ""
-                for key in ("stage", "q", "node"):
+                stage = query = node = requester_id = ""
+                for key in ("stage", "q", "node", "requester"):
                     query_params.pop(key, None)
         if request.GET.get("sort") == "waiting":
             pending = MaintenanceTask.objects.restrict(request.user, "view").filter(
@@ -698,6 +790,14 @@ class MaintenanceWorkbenchView(LoginRequiredMixin, View):
         query_params.pop("ui", None)
         base_url = reverse("plugins:netbox_oa:maintenance_workbench_v2")
         list_url = f"{base_url}?{query_params.urlencode()}"
+        if shortcuts:
+            shortcuts.insert(0, {"id": "", "name": "所有发起人", "label": "不限"})
+        for shortcut in shortcuts:
+            params = query_params.copy()
+            params.pop("requester", None)
+            if shortcut["id"]:
+                params["requester"] = shortcut["id"]
+            shortcut["url"] = f"{base_url}?{params.urlencode()}"
         detail_params = query_params.copy()
         if selected:
             detail_params["selected"] = selected.pk
@@ -723,6 +823,8 @@ class MaintenanceWorkbenchView(LoginRequiredMixin, View):
                 continue
             params = query_params.copy()
             params["tab"] = key
+            if key != tab:
+                params.pop("requester", None)
             tabs.append({
                 "key": key, "label": label, "count": groups[key].count(),
                 "url": f"{base_url}?{params.urlencode()}",
@@ -753,10 +855,13 @@ class MaintenanceWorkbenchView(LoginRequiredMixin, View):
                 auto_id="id_routing_%s",
             ),
             "tab": tab,
+            "requester_id": requester_id,
+            "requester_shortcuts": shortcuts,
             "stage_choices": STAGES,
             "stage_filter": stage,
             "q": query,
             "node_filter": node,
+            "sort_filter": query_params.get("sort", ""),
             "stats": {
                 "todo": personal_tasks.count(),
                 "warning": warning,
@@ -783,6 +888,9 @@ class MaintenanceWorkbenchView(LoginRequiredMixin, View):
         context["guide_collapsed"] = getattr(request.user, "config", {}).get(
             GUIDE_COLLAPSED_CONFIG, False
         ) is True
+        context["push_enabled"] = MaintenancePushPreference.objects.filter(
+            user=request.user, enabled=True
+        ).exclude(bark_device_key="").exists()
         context["guide"] = handling_guide(context["detail"])
         response = render(
             request, "netbox_oa/maintenance/workbench_v2.html", context, status=status
@@ -984,7 +1092,7 @@ def workbench_params(request):
     source = QueryDict(request.POST.get("return_query", request.GET.get("return_query", "")))
     params = QueryDict(mutable=True)
     for key in (
-        "tab", "q", "stage", "node", "sort", "history",
+        "tab", "q", "stage", "node", "sort", "history", "requester",
     ):
         if key in source:
             params[key] = source[key]

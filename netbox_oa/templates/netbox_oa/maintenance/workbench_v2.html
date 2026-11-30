@@ -10,13 +10,14 @@
 <link rel="stylesheet" href="{% static 'netbox_oa/maintenance-activity.css' %}?v=20261124-1">
 <link rel="stylesheet" href="{% static 'netbox_oa/flow_definition.css' %}">
 <link rel="stylesheet" href="{% static 'netbox_oa/maintenance-approval.css' %}?v=20261105-2">
-<link rel="stylesheet" href="{% static 'netbox_oa/maintenance-v2.css' %}?v=20261111-1">
+<link rel="stylesheet" href="{% static 'netbox_oa/maintenance-v2.css' %}?v=20261130-1">
 <div class="oa-workbench oa-inbox oa-industrial oa-v2 {% if mobile_detail %}oa-show-detail{% endif %}" data-detail-url="{{ detail_url }}" data-list-url="{{ list_url }}"{% if located_order %} data-located-order="true"{% endif %}>
   <div class="oa-upload-loading" data-oa-navigation-loading role="status" aria-label="正在加载工单" hidden><span class="spinner-border text-primary" aria-hidden="true"></span></div>
   <header class="oa-heading">
     <div><h1>工单办理</h1></div>
     <div class="btn-list ms-auto">
       {% if perms.netbox_oa.add_maintenanceorder %}<a class="btn btn-ghost-primary" href="{% url 'plugins:netbox_oa:maintenanceorder_add' %}">＋ 发起维护服务工单</a>{% endif %}
+      <a class="btn {% if push_enabled %}btn-ghost-primary{% else %}btn-ghost-secondary{% endif %}" href="{% url 'plugins:netbox_oa:maintenance_push_preference' %}" title="消息推送设置" aria-label="消息推送设置"><i class="mdi {% if push_enabled %}mdi-bell-ring-outline{% else %}mdi-bell-outline{% endif %}" aria-hidden="true"></i></a>
       {% if perms.netbox_oa.view_maintenanceorder or perms.netbox_oa.view_maintenancepolicy %}<a class="btn btn-ghost-secondary" href="{% url 'plugins:netbox_oa:maintenance_flow_definition' %}" title="服务工单流程介绍" aria-label="服务工单流程介绍"><i class="mdi mdi-help-circle-outline" aria-hidden="true"></i></a>{% endif %}
     </div>
   </header>
@@ -28,7 +29,16 @@
       </nav>
       <form method="get" action="{{ workbench_url }}" class="oa-filters">
         <input type="hidden" name="tab" value="{{ tab }}">
+        {% if stage_filter %}<input type="hidden" name="stage" value="{{ stage_filter }}">{% endif %}
+        {% if node_filter %}<input type="hidden" name="node" value="{{ node_filter }}">{% endif %}
+        {% if sort_filter %}<input type="hidden" name="sort" value="{{ sort_filter }}">{% endif %}
         <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="快速搜索工单号、服务单位、合同" aria-label="快速搜索工单" autocomplete="off">
+        <nav class="oa-requester-shortcuts{% if not requester_shortcuts %} d-none{% endif %}" aria-label="按发起人筛选">
+          {% if requester_id %}<input type="hidden" name="requester" value="{{ requester_id }}">{% endif %}
+          {% for item in requester_shortcuts %}
+          <a class="btn {% if requester_id == item.id %}btn-primary{% else %}btn-ghost-secondary{% endif %}" data-oa-requester href="{{ item.url }}" title="{{ item.name }}" aria-label="{{ item.name }}"{% if requester_id == item.id %} aria-current="true"{% endif %}>{{ item.label }}</a>
+          {% endfor %}
+        </nav>
         <noscript><button type="submit" class="btn btn-ghost-primary">搜索</button></noscript>
       </form>
       <div class="oa-order-list" tabindex="-1">
@@ -107,6 +117,6 @@
     {% include 'netbox_oa/maintenance/inbox_activity.html' %}
   </div>
 </div>
-<script src="{% static 'netbox_oa/maintenance-inbox.js' %}?v=20261119-1" defer></script>
+<script src="{% static 'netbox_oa/maintenance-inbox.js' %}?v=20261130-1" defer></script>
 <script src="{% static 'netbox_oa/maintenance-signature-widget.js' %}?v=20261018-2" defer></script>
 {% endblock %}

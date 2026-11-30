@@ -1,0 +1,65 @@
+{% extends 'base/layout.html' %}
+{% block title %}消息推送设置{% endblock %}
+{% block content %}
+{% include 'netbox_oa/inc/notifications.html' %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title mb-0">消息推送设置（Bark，仅支持IOS系统）</h2>
+      </div>
+      <div class="card-body">
+        <form method="post" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+          <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+          {% endif %}
+
+          <div class="mb-3 form-check form-switch">
+            {{ form.enabled }}
+            <label class="form-check-label" for="{{ form.enabled.id_for_label }}">{{ form.enabled.label }}</label>
+            {% if form.enabled.errors %}<div class="text-danger small mt-1">{{ form.enabled.errors }}</div>{% endif %}
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label" for="{{ form.bark_device_key.id_for_label }}">{{ form.bark_device_key.label }}</label>
+            {{ form.bark_device_key }}
+            {% if form.bark_device_key.errors %}<div class="text-danger small mt-1">{{ form.bark_device_key.errors }}</div>{% endif %}
+          </div>
+
+          <hr class="my-4">
+
+          <div class="mb-3 form-check form-switch">
+            {{ form.window_enabled }}
+            <label class="form-check-label" for="{{ form.window_enabled.id_for_label }}">{{ form.window_enabled.label }}</label>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+              <label class="form-label" for="{{ form.window_start.id_for_label }}">{{ form.window_start.label }}</label>
+              {{ form.window_start }}
+              {% if form.window_start.errors %}<div class="text-danger small mt-1">{{ form.window_start.errors }}</div>{% endif %}
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label" for="{{ form.window_end.id_for_label }}">{{ form.window_end.label }}</label>
+              {{ form.window_end }}
+              {% if form.window_end.errors %}<div class="text-danger small mt-1">{{ form.window_end.errors }}</div>{% endif %}
+            </div>
+          </div>
+
+          <div class="mb-4 form-check form-switch">
+            {{ form.delay_outside_window }}
+            <label class="form-check-label" for="{{ form.delay_outside_window.id_for_label }}">{{ form.delay_outside_window.label }}</label>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary" type="submit" name="action" value="save">保存设置</button>
+            <button class="btn btn-outline-primary" type="submit" name="action" value="test">发送测试推送</button>
+            <a class="btn btn-ghost-secondary" href="{% url 'plugins:netbox_oa:maintenance_workbench_v2' %}">返回工作台</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

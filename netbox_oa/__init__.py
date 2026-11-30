@@ -17,6 +17,9 @@ class NetBoxOAConfig(PluginConfig):
     default_settings = {
         "contract_service_region_field": "ProvincesOfResources",
         "contract_type_number_codes": DEFAULT_CONTRACT_TYPE_NUMBER_CODES,
+        "bark_server_url": "https://api.day.app",
+        "bark_timeout": 5,
+        "site_base_url": "",
     }
 
     def ready(self):

@@ -20,7 +20,12 @@ from .maintenance_materials import (
     service_type_values,
 )
 from .maintenance_numbering import issue_number, number_from_token
-from .models import MaintenanceDocument, MaintenanceOrder, MaintenancePolicy
+from .models import (
+    MaintenanceDocument,
+    MaintenanceOrder,
+    MaintenancePolicy,
+    MaintenancePushPreference,
+)
 
 
 class StyledForm:
@@ -439,4 +444,30 @@ class MaintenanceLinkForm(StyledForm, forms.Form):
                 if ct.model_class() and hasattr(ct.model_class().objects, "restrict")
             ]
         )
+        self.style_fields()
+
+
+class MaintenancePushPreferenceForm(StyledForm, forms.ModelForm):
+    class Meta:
+        model = MaintenancePushPreference
+        fields = [
+            "enabled",
+            "bark_device_key",
+            "window_enabled",
+            "window_start",
+            "window_end",
+            "delay_outside_window",
+        ]
+        widgets = {
+            "bark_device_key": forms.TextInput(
+                attrs={"placeholder": "例如：aBcDeFgHiJkLmN", "autocomplete": "off"}
+            ),
+            "window_start": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "window_end": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["window_start"].input_formats = ["%H:%M", "%H:%M:%S"]
+        self.fields["window_end"].input_formats = ["%H:%M", "%H:%M:%S"]
         self.style_fields()

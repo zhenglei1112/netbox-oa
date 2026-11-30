@@ -13,6 +13,8 @@ urlpatterns = [
     path("maintenance/ledger/", WorkOrderLedgerView.as_view(), name="maintenanceorder_list"),
     path("maintenance/preferences/guide/",
          views.MaintenanceGuidePreferenceView.as_view(), name="maintenance_guide_preference"),
+    path("maintenance/preferences/push/",
+         views.MaintenancePushPreferenceView.as_view(), name="maintenance_push_preference"),
     path("maintenance/orders/<int:pk>/settlement-billing/new/",
          billing_views.SettlementBillingCreateView.as_view(), name="settlement_billing_create"),
     path("maintenance/orders/<int:pk>/settlement-billing/",

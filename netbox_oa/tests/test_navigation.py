@@ -15,7 +15,7 @@ class NavigationTests(TestCase):
         )
         self.assertEqual(
             [item.link_text for item in service_items],
-            ["工单台账", "维护服务工单", "发起维护工单", "维护流程配置"],
+            ["工单台账", "维护服务工单", "发起维护工单", "维护流程配置", "消息推送设置"],
         )
         self.assertEqual(service_items + config_items, menu_items)
 

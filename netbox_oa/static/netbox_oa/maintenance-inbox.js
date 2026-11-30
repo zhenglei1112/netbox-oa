@@ -260,7 +260,7 @@
     if (typeof event.target?.matches !== 'function') return;
     if (event.target.matches('.oa-inbox .oa-filters [name="q"]')) queueSearch(event.target);
   });
-  async function navigate(url, {mode = 'all', pop = false, state, method = 'GET', body} = {}) {
+  async function navigate(url, {mode = 'all', pop = false, state, method = 'GET', body, resetList = false} = {}) {
     clearTimeout(searchTimer);
     searchInFlight = mode === 'search';
     if (controller) controller.abort();
@@ -271,6 +271,7 @@
       oaAuditDialog: audit().querySelector('.oa-audit-dialog-scroll')?.scrollTop || 0,
       oaWindow: window.scrollY};
     const historyOpen = Boolean(audit().querySelector('dialog[open]'));
+    const shortcutScroll = resetList ? root().querySelector('.oa-requester-shortcuts')?.scrollLeft : null;
     const anchor = mode === 'history' ? historyScroll().querySelector('[data-event-id]') : null;
     const anchorId = anchor?.dataset.eventId;
     const anchorTop = anchor?.getBoundingClientRect().top;
@@ -299,6 +300,13 @@
         for (const selector of ['.oa-tabs', '.oa-list-footer']) {
           root().querySelector(selector).replaceWith(next.querySelector(selector));
         }
+        const shortcuts = root().querySelector('.oa-requester-shortcuts');
+        const nextShortcuts = next.querySelector('.oa-requester-shortcuts');
+        if (shortcuts && nextShortcuts) {
+          const scrollLeft = shortcuts.scrollLeft;
+          shortcuts.replaceWith(nextShortcuts);
+          nextShortcuts.scrollLeft = scrollLeft;
+        }
         root().dataset.listUrl = next.dataset.listUrl;
       } else if (mode === 'detail' || mode === 'history') {
         if (mode === 'history') {
@@ -326,15 +334,18 @@
         root().classList.add('oa-show-detail');
       } else {
         root().replaceWith(next);
+        const shortcuts = next.querySelector('.oa-requester-shortcuts');
+        if (shortcuts && shortcutScroll != null) shortcuts.scrollLeft = shortcutScroll;
       }
       const targetUrl = method === 'POST' ? root().dataset.detailUrl : url;
       if (!pop) {
         if (method === 'POST' || mode === 'search') history.replaceState(position, '', targetUrl);
         else history.pushState({}, '', targetUrl);
       }
-      const resetList = mode === 'search' || (response.ok && method === 'POST' && next.dataset.locatedOrder);
+      const scrollToListTop = resetList || mode === 'search'
+        || (response.ok && method === 'POST' && next.dataset.locatedOrder);
       restore(taskCompleted ? {oaList: 0, oaDetail: 0, oaAudit: 0, oaAuditDialog: 0, oaWindow: 0}
-        : pop ? state : {...position, oaList: resetList ? 0 : position.oaList,
+        : pop ? state : {...position, oaList: scrollToListTop ? 0 : position.oaList,
         oaDetail: mode === 'detail' ? 0 : position.oaDetail});
       if (mode === 'history' && anchorId) {
         const newAnchor = historyScroll().querySelector(`[data-event-id="${anchorId}"]`);
@@ -377,7 +388,7 @@
   }
   listen(document, 'click', (event) => {
     if (typeof event.target?.closest !== 'function') return;
-    const link = event.target.closest('.oa-inbox a[data-oa-select], .oa-inbox a[data-oa-nav], .oa-inbox a[data-oa-history], .oa-inbox a[data-oa-back]');
+    const link = event.target.closest('.oa-inbox a[data-oa-select], .oa-inbox a[data-oa-nav], .oa-inbox a[data-oa-history], .oa-inbox a[data-oa-back], .oa-inbox a[data-oa-requester]');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
     event.preventDefault();
     if (posting) return;
@@ -393,6 +404,14 @@
       root().classList.remove('oa-show-detail');
       history.pushState({...history.state, oaDetail: 0}, '', link.href);
       list().focus({preventScroll: true});
+      return;
+    }
+    if (link.hasAttribute('data-oa-requester')) {
+      const url = new URL(link.href);
+      const query = root().querySelector('.oa-filters [name="q"]').value.trim();
+      if (query) url.searchParams.set('q', query);
+      else url.searchParams.delete('q');
+      navigate(url.href, {resetList: true});
       return;
     }
     navigate(link.href, {mode: link.hasAttribute('data-oa-select') ? 'detail'

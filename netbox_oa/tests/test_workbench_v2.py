@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from netbox_oa import maintenance_services as services
 from netbox_oa.maintenance_views import GUIDE_COLLAPSED_CONFIG
 from netbox_oa.tests import test_draft_submission, test_maintenance
 from netbox_oa.tests.test_maintenance import acting_user
@@ -114,6 +115,56 @@ class WorkbenchV2Tests(TestCase):
                 page, f'<a href="{contract_url}">{self.order.contract_number}</a>'
             )
 
+    def test_requester_shortcuts_are_group_scoped_and_filter_by_account(self):
+        self.actor.first_name = "冯鑫源"
+        self.actor.save(update_fields=["first_name"])
+        other_requester = get_user_model().objects.create_superuser(
+            username="other_requester", first_name="冯", last_name="明"
+        )
+        other = services.create_order(
+            actor=other_requester, policy=self.policy, service_type="fiber",
+            supplier="湖北测试单位", contract_id=self.contract.pk,
+            contract_number=self.order.contract_number, service_region="广东 / 惠州",
+            service_location="惠州站点", requirements="同姓发起人的工单",
+        )
+        all_orders = self.page(selected="")
+        self.assertEqual(
+            {item["id"]: item["label"] for item in all_orders.context["requester_shortcuts"]},
+            {"": "不限", str(self.actor.pk): "源", str(other_requester.pk): "明"},
+        )
+        todo = self.page(tab="todo", selected="", requester=str(other_requester.pk))
+        self.assertEqual(todo.context["requester_shortcuts"], [])
+        self.assertEqual(todo.context["total"], 1)
+        self.assertContains(todo, 'class="oa-requester-shortcuts d-none"')
+        self.assertNotContains(todo, 'name="requester"')
+        self.assertNotIn("requester", parse_qs(urlparse(todo.context["list_url"]).query))
+        empty_group = self.page(tab="following", selected="")
+        self.assertEqual(empty_group.context["total"], 0)
+        self.assertContains(empty_group, 'class="oa-requester-shortcuts d-none"')
+        filtered = self.page(requester=str(other_requester.pk), selected="", q="HT-2026")
+        self.assertEqual([row["order"].pk for row in filtered.context["rows"]], [other.pk])
+        self.assertEqual(filtered.context["total"], 1)
+        self.assertContains(filtered, f'name="requester" value="{other_requester.pk}"')
+        self.assertContains(filtered, 'aria-label="冯 明" aria-current="true">明</a>')
+        clear_url = filtered.context["requester_shortcuts"][0]["url"]
+        self.assertEqual(parse_qs(urlparse(clear_url).query), {"q": ["HT-2026"], "tab": ["all"]})
+        todo_url = next(item["url"] for item in filtered.context["tabs"] if item["key"] == "todo")
+        self.assertNotIn("requester", parse_qs(urlparse(todo_url).query))
+        empty_search = self.page(
+            requester=str(other_requester.pk), selected="", q="不存在的工单"
+        )
+        self.assertEqual(empty_search.context["total"], 0)
+        self.assertContains(empty_search, 'class="oa-requester-shortcuts"')
+
+        self.actor.first_name = "冯晓明"
+        self.actor.save(update_fields=["first_name"])
+        same_last_character = self.page(selected="")
+        self.assertEqual(
+            {item["id"]: (item["name"], item["label"])
+             for item in same_last_character.context["requester_shortcuts"] if item["id"]},
+            {str(self.actor.pk): ("冯晓明", "明"), str(other_requester.pk): ("冯 明", "明")},
+        )
+
     def test_missing_contract_keeps_labels_without_links(self):
         self.order.contract_id = None
         self.order.save()
@@ -197,12 +248,13 @@ class WorkbenchV2Tests(TestCase):
         self.page()
         response = self.client.post(
             reverse("plugins:netbox_oa:maintenanceorder_action", args=[self.order.pk, "follow"]),
-            {"return_query": "ui=v2&tab=all&q=HT"},
+            {"return_query": f"ui=v2&tab=all&q=HT&requester={self.order.requester_id}"},
         )
         self.assertEqual(response.status_code, 302)
         self.assertIn("/maintenance/v2/", response.url)
         params = parse_qs(urlparse(response.url).query)
         self.assertEqual(params["q"], ["HT"])
+        self.assertEqual(params["requester"], [str(self.order.requester_id)])
         self.assertEqual(params["selected"], [str(self.order.pk)])
 
     def test_draft_edit_sign_and_submit_keep_v2(self):

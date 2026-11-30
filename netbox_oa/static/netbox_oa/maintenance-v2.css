@@ -9,6 +9,10 @@
 .oa-v2 .oa-heading .badge { vertical-align: middle; }
 .oa-v2 .oa-tabs { gap: 10px; }
 .oa-inbox.oa-v2 .oa-filters { grid-template-columns: minmax(0, 1fr); }
+.oa-v2 .oa-requester-shortcuts { display: flex; gap: 4px; overflow-x: auto; }
+.oa-v2 .oa-requester-shortcuts .btn { flex-shrink: 0; }
+html:has(.oa-inbox.oa-v2),
+.oa-inbox.oa-v2 .oa-order-list { scrollbar-gutter: stable; }
 .oa-inbox.oa-industrial.oa-v2 .oa-detail { padding: 24px; }
 .oa-v2 .oa-detail-header { margin-bottom: 16px; }
 .oa-v2 .oa-order.selected { border-inline-start: 3px solid var(--oa-accent); }

@@ -21,6 +21,11 @@ service_order_items = (
         link_text="维护流程配置",
         permissions=["netbox_oa.add_maintenancepolicy"],
     ),
+    PluginMenuItem(
+        link="plugins:netbox_oa:maintenance_push_preference",
+        link_text="消息推送设置",
+        permissions=[],
+    ),
 )
 
 general_config_items = (

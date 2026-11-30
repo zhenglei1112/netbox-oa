@@ -21,6 +21,7 @@ from .maintenance_materials import (
     company_form_initial,
 )
 from .maintenance_numbering import draft_number, issue_number, number_from_token
+from .maintenance_push import schedule_task_notifications_on_commit
 from .models import (
     MaintenanceDocument,
     MaintenanceEvent,
@@ -346,7 +347,8 @@ def start_order(*, pk, actor):
     _transition(order, "start", actor, f"发起{FLOW_NAME}")
     _save(order)
     order.reserved_groups.add(*ids)
-    _new_task(order)
+    first_task = _new_task(order)
+    schedule_task_notifications_on_commit(first_task.pk, actor_id=actor.pk, reason="assigned")
     _event(
         order,
         actor,
@@ -701,7 +703,8 @@ def complete_task(*, pk, actor, comment="", external_reference=""):
     else:
         order.current_position += 1
         order.stage = order.steps_snapshot[order.current_position]["stage"]
-        _new_task(order)
+        next_task = _new_task(order)
+        schedule_task_notifications_on_commit(next_task.pk, actor_id=actor.pk, reason="assigned")
     _save(order)
     return task
 
@@ -741,6 +744,7 @@ def return_task(*, pk, actor, comment=""):
         }
     }
     _save(correction)
+    schedule_task_notifications_on_commit(correction.pk, actor_id=actor.pk, reason="returned")
     _event(
         order,
         actor,
@@ -778,6 +782,9 @@ def transfer_task(*, pk, actor, user_id, comment):
     task.signatures.filter(cancelled=False).update(cancelled=True)
     _save(task)
     _allowed(MaintenanceTask, target, "change", task.pk)
+    schedule_task_notifications_on_commit(
+        task.pk, actor_id=actor.pk, reason="transferred", target_user_ids=[target.pk]
+    )
     _event(
         order,
         actor,

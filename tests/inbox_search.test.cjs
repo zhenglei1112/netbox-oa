@@ -13,6 +13,7 @@ function setup({action = false, taskCompleted = false, responseOk = true, locate
     replaceWith() {throw new Error('Handling content must remain in place');}});
   const sections = {'.oa-order-list': node(), '.oa-detail': node(), '.oa-audit': node(),
     '.oa-tabs': node(), '.oa-list-footer': node(), '.oa-feedback': node()};
+  sections['.oa-filters [name="q"]'] = {value: ''};
   const loading = {hidden: true};
   sections['[data-oa-navigation-loading]'] = loading;
   const auditScroll = node();
@@ -103,6 +104,26 @@ test('selecting an order shows the loading overlay while refreshing its detail',
   assert.ok(page.replacements.includes('.oa-detail'));
   assert.ok(page.replacements.includes('.oa-audit'));
   assert.ok(!page.replacements.includes('root'));
+});
+
+test('requester shortcuts use the current search text and reset list scroll', async () => {
+  const page = setup({action: true});
+  page.sections['.oa-filters [name="q"]'].value = ' 湖北 ';
+  const link = {href: 'http://localhost/workbench/?tab=todo&requester=12&q=old',
+    hasAttribute: name => name === 'data-oa-requester'};
+  await page.dispatch('input');
+  await page.dispatch('click', {
+    target: {closest: selector => selector.includes('a[data-oa-requester]') ? link : null},
+    preventDefault() {},
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const url = new URL(page.requests[0]);
+  assert.equal(url.searchParams.get('tab'), 'todo');
+  assert.equal(url.searchParams.get('requester'), '12');
+  assert.equal(url.searchParams.get('q'), '湖北');
+  assert.equal(page.timers.size, 0);
+  assert.deepEqual(page.replacements, ['root']);
+  assert.equal(page.sections['.oa-order-list'].scrollTop, 0);
 });
 
 test('typing is debounced and clearing uses the same automatic search', async () => {
