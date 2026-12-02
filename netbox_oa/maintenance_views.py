@@ -1357,7 +1357,10 @@ class MaintenanceMaterialRemoveView(LoginRequiredMixin, View):
             services.remove_document(pk=pk, actor=request.user)
         except ValidationError as exc:
             return JsonResponse({"error": "; ".join(exc.messages)}, status=400)
-        return JsonResponse({"removed": document.pk})
+        result = "材料已删除。"
+        if request.GET.get("embed") != "1":
+            messages.success(request, result)
+        return JsonResponse({"removed": document.pk, "message": result})
 
 
 class MaintenanceUploadView(LoginRequiredMixin, View):
@@ -1517,6 +1520,9 @@ class MaintenanceReviewView(LoginRequiredMixin, View):
             "order": order, "groups": groups, "selected_group": group, "selected": selected,
             "review_items": review_items,
             "read_only": self.read_only,
+            "can_remove_material": any(
+                row.get("can_remove") for item in groups for row in item["index_rows"]
+            ),
             "review_return_url": review_return_url,
             "review_query": "",
         })

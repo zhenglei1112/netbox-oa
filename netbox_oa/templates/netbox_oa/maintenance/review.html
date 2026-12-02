@@ -10,9 +10,14 @@
 <script src="{% static 'netbox_oa/maintenance-theme.js' %}"></script>
 <link rel="stylesheet" href="{% static 'netbox-external.css' %}">
   <link rel="stylesheet" href="{% static 'netbox.css' %}">
-  <link rel="stylesheet" href="{% static 'netbox_oa/maintenance-review.css' %}?v=20261023-1">
+  <link rel="stylesheet" href="{% static 'netbox_oa/maintenance-review.css' %}?v=20261202-1">
   <script src="{% static 'netbox_oa/maintenance-review.js' %}?v=20261105-1" defer></script>
-  {% if not read_only %}<script src="{% static 'netbox_oa/maintenance-review-maintenance.js' %}" defer></script>{% endif %}
+  {% if can_remove_material %}
+  <script src="{% static 'netbox.js' %}" defer></script>
+  {% endif %}
+  {% if not read_only %}
+  <script src="{% static 'netbox_oa/maintenance-review-maintenance.js' %}?v=20261202-2" defer></script>
+  {% endif %}
 </head>
 <body data-oa-contract-ready>
   <aside aria-label="材料索引">
@@ -65,5 +70,24 @@
       {% if not selected %}<div class="empty-state"><p>此类材料暂无可查看文件。</p></div>{% endif %}
     </section>
   </main>
+  {% if not read_only and not request.GET.embed %}
+  {% for message in messages %}
+  <p data-oa-notice="{% if message.level_tag == 'error' %}danger{% else %}{{ message.level_tag }}{% endif %}" hidden>{{ message }}</p>
+  {% endfor %}
+  {% endif %}
+  {% if can_remove_material %}
+  <div class="modal fade" id="oa-material-remove-modal" tabindex="-1" aria-hidden="true" aria-labelledby="oa-material-remove-title" aria-describedby="oa-material-remove-message">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title" id="oa-material-remove-title">删除材料</h2></div>
+        <div class="modal-body" id="oa-material-remove-message"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost-secondary" data-bs-dismiss="modal">取消</button>
+          <button type="button" class="btn btn-danger" data-material-remove-confirm>确认删除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
 </body>
 </html>

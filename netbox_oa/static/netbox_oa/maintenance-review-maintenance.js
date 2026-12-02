@@ -31,32 +31,73 @@
     if (!event.target.closest?.('.material-maintenance-menu')) closeMenus();
   }, true);
   window.addEventListener('resize', closeMenus);
-  document.addEventListener('submit', async event => {
+  const modalElement = document.getElementById('oa-material-remove-modal');
+  if (!modalElement) return;
+  const cancel = modalElement.querySelector('[data-bs-dismiss="modal"]');
+  const confirm = modalElement.querySelector('[data-material-remove-confirm]');
+  const message = document.getElementById('oa-material-remove-message');
+  let modal, activeForm, opener;
+
+  const sameOriginParent = () => {
+    try {
+      const parent = window.parent;
+      if (parent !== window && parent.location.origin === location.origin) return parent;
+    } catch (_) { /* Cross-origin frames cannot access their parent. */ }
+    return null;
+  };
+  modalElement.addEventListener('shown.bs.modal', () => cancel.focus());
+  modalElement.addEventListener('hide.bs.modal', event => {
+    if (confirm.disabled) event.preventDefault();
+  });
+  modalElement.addEventListener('hidden.bs.modal', () => {
+    activeForm = null;
+    opener?.focus({preventScroll: true});
+  });
+  document.addEventListener('submit', event => {
     const form = event.target.closest('[data-material-remove]');
     if (!form) return;
     event.preventDefault();
-    const button = form.querySelector('button');
-    if (button.disabled) return;
-    button.disabled = true;
-    const confirmed = await window.oaConfirm(`确定删除${form.dataset.materialName}？删除后不再计入当前材料，原文件和历史记录将保留。`);
-    if (!confirmed) {button.disabled = false; return;}
+    if (activeForm) return;
+    if (!window.Modal) {
+      window.oaNotify?.('无法打开删除确认，请刷新页面后重试。', 'danger');
+      return;
+    }
+    modal ??= new window.Modal(modalElement);
+    activeForm = form;
+    opener = form.closest('.material-maintenance')?.querySelector('summary');
+    message.textContent = `确定删除${form.dataset.materialName}？删除后不再计入当前材料，原文件和历史记录将保留。`;
+    closeMenus();
+    modal.show();
+  });
+  confirm.addEventListener('click', async () => {
+    if (!activeForm || confirm.disabled) return;
+    cancel.disabled = confirm.disabled = true;
+    const notifyParent = typeof sameOriginParent()?.oaNotify === 'function';
+    const action = new URL(activeForm.action, location.href);
+    if (notifyParent) action.searchParams.set('embed', '1');
+    let result;
     try {
-      const response = await fetch(form.action, {
-        method: 'POST', credentials: 'same-origin', body: new FormData(form),
+      const response = await fetch(action.href, {
+        method: 'POST', credentials: 'same-origin', body: new FormData(activeForm),
       });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
+      result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.removed) {
         throw new Error(result.error || '删除失败，请确认当前节点及材料删除权限。');
       }
-      if (window.parent !== window && window.parent.document.querySelector('.oa-inbox')) {
-        window.parent.document.dispatchEvent(new window.parent.CustomEvent('oa-upload-complete'));
-      }
-      const url = new URL(location.href);
-      url.searchParams.delete('document');
-      location.replace(url.href);
     } catch (error) {
-      window.oaNotify?.(error.message);
-      button.disabled = false;
+      window.oaNotify?.(error.message, 'danger');
+      cancel.disabled = confirm.disabled = false;
+      confirm.focus();
+      return;
     }
+    const parent = sameOriginParent();
+    if (notifyParent) parent?.oaNotify?.(result.message, 'success');
+    if (notifyParent && parent?.document.querySelector('.oa-inbox')) {
+      parent.document.dispatchEvent(new parent.CustomEvent('oa-upload-complete'));
+    }
+    const url = new URL(location.href);
+    url.searchParams.delete('document');
+    if (!notifyParent) url.searchParams.delete('embed');
+    location.replace(url.href);
   });
 })();

@@ -14,14 +14,13 @@
     } catch (_) { /* Cross-origin parents cannot receive private workflow messages. */ }
     return window;
   }
-  function show(message, level, confirm) {
+  function show(message, level) {
     const target = host();
     if (target !== window) {
-      if (confirm) return target.oaConfirm(message).then(confirm);
       return target.oaNotify(message, level);
     }
     if (!window.Toast) {
-      pending.push([message, level, confirm]);
+      pending.push([message, level]);
       if (!loading) {
         loading = document.createElement('script');
         loading.src = script.dataset.netboxJs;
@@ -64,19 +63,6 @@
     const body = document.createElement('div');
     body.className = 'toast-body';
     body.textContent = message;
-    if (confirm) {
-      const actions = document.createElement('div');
-      actions.className = 'd-flex justify-content-end gap-2 mt-3';
-      for (const [text, accepted, color] of [['取消', false, 'ghost-secondary'], ['确认删除', true, 'danger']]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `btn btn-${color}`;
-        button.textContent = text;
-        button.addEventListener('click', () => {confirm(accepted); instance.hide();});
-        actions.append(button);
-      }
-      body.append(actions);
-    }
     header.append(icon, title, close);
     toast.append(header, body);
     container.append(toast);
@@ -84,15 +70,13 @@
       if (container.matches(':popover-open')) container.hidePopover();
       container.showPopover();
     }
-    const instance = new window.Toast(toast, confirm ? {autohide: false} : undefined);
+    const instance = new window.Toast(toast);
     toast.addEventListener('hidden.bs.toast', () => {
-      if (confirm) confirm(false);
       instance.dispose();
       toast.remove();
     });
     instance.show();
   }
-  window.oaConfirm = message => new Promise(resolve => show(String(message), 'warning', resolve));
   window.oaNotify = (message, level = 'danger') => {
     message = String(message || '').trim();
     if (!message) return;

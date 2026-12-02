@@ -119,18 +119,3 @@ test('custom required prompts do not hide other validation errors', () => {
   }});
   assert.equal(app.shown[0].children[1].textContent, '请选择有效选项。');
 });
-
-test('deletion confirmation uses a native toast and resolves only after an explicit choice', async () => {
-  const app = setup();
-  let resolved = false;
-  const result = app.window.oaConfirm('确定删除这份材料？').then(value => {resolved = true; return value;});
-  await Promise.resolve();
-  assert.equal(resolved, false);
-  const actions = app.shown[0].children[1].children[0];
-  assert.equal(actions.children[1].className, 'btn btn-danger');
-  actions.children[1].events.click();
-  assert.equal(await result, true);
-  const cancelled = app.window.oaConfirm('确定删除另一份材料？');
-  app.shown[1].children[1].children[0].children[0].events.click();
-  assert.equal(await cancelled, false);
-});

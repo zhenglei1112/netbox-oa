@@ -99,8 +99,28 @@ class MaterialMaintenanceTests(TestCase):
         self.client.force_login(self.actor)
         url = reverse("plugins:netbox_oa:maintenance_material_remove", args=[document.pk])
         self.assertEqual(self.client.get(url).status_code, 405)
-        self.assertEqual(self.client.post(url).status_code, 200)
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"removed": document.pk, "message": "材料已删除。"})
+        review = reverse("plugins:netbox_oa:maintenance_review", args=[self.order.pk])
+        page = self.client.get(review, {"material": "report"})
+        self.assertContains(page, 'data-oa-notice="success" hidden>材料已删除。')
         self.assertTrue(MaintenanceDocument.objects.filter(pk=document.pk).exists())
+
+    def test_embedded_removal_preserves_pending_messages_for_standalone_page(self):
+        self.reach("acceptance_apply")
+        document = self.replace(self.upload("report"))
+        url = reverse("plugins:netbox_oa:maintenance_material_remove", args=[document.pk])
+        response = self.client.post(f"{url}?embed=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"removed": document.pk, "message": "材料已删除。"})
+
+        review = reverse("plugins:netbox_oa:maintenance_review", args=[self.order.pk])
+        embedded = self.client.get(review, {"material": "report", "embed": "1"})
+        self.assertNotContains(embedded, "材料上传成功。")
+        standalone = self.client.get(review, {"material": "report"})
+        self.assertContains(standalone, 'data-oa-notice="success" hidden>材料上传成功。')
+        self.assertNotContains(standalone, "材料已删除。")
 
     def test_menu_hides_delete_action_without_permission(self):
         self.reach("acceptance_apply")
@@ -116,12 +136,16 @@ class MaterialMaintenanceTests(TestCase):
         url = reverse("plugins:netbox_oa:maintenance_review", args=[self.order.pk])
         page = self.client.get(url, {"material": "report"})
         self.assertContains(page, f"?replace={document.pk}")
+        self.assertContains(page, "maintenance-review-maintenance.js")
+        self.assertNotContains(page, 'id="oa-material-remove-modal"')
         self.assertNotContains(page, "删除材料")
         self.assertNotContains(page, "缺少材料删除权限")
         self.assertNotContains(page, "data-material-remove")
         self.grant(user, "maintenancedocument", "delete")
         page = self.client.get(url, {"material": "report"})
         self.assertContains(page, "data-material-remove")
+        self.assertContains(page, 'class="btn btn-danger" data-material-remove-confirm')
+        self.assertContains(page, 'data-bs-dismiss="modal">取消')
         self.assertNotContains(page, "缺少材料删除权限")
 
     def test_return_delete_two_of_three_retains_original_for_resubmission(self):

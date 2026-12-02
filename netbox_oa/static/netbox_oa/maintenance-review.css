@@ -91,3 +91,13 @@ a.material-row-link.selected { color: var(--review-accent); font-weight: 600; }
 }
 
 .review-return{position:fixed;right:12px;top:8px;z-index:2}
+
+html:has(#oa-material-remove-modal),
+body:has(#oa-material-remove-modal) :is(aside nav, .document-view),
+#oa-material-remove-modal .modal-body { scrollbar-gutter: stable; }
+
+@supports (scrollbar-gutter: stable) {
+  /* This review page already reserves the root gutter during Bootstrap's scroll lock. */
+  body.modal-open:has(#oa-material-remove-modal),
+  #oa-material-remove-modal { padding-inline: 0 !important; }
+}
