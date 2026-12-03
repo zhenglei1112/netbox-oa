@@ -202,11 +202,19 @@ class WorkbenchV2Tests(TestCase):
             self.assertContains(response, task.name)
             self.assertTrue(response.context["guide"]["steps"])
             self.assertContains(response, 'class="oa-actions"')
+            stage_key = self.order.steps_snapshot[task.position]["stage"]
+            stage_keys = [item["key"] for item in response.context["guide"]["stages"]]
+            current_index = stage_keys.index(stage_key)
+            expected_states = [
+                "completed" if i < current_index else ("current" if i == current_index else "pending")
+                for i in range(len(stage_keys))
+            ]
             self.assertEqual(
-                [item["key"] for item in response.context["guide"]["stages"]
-                 if item["state"] == "current"],
-                [self.order.steps_snapshot[task.position]["stage"]],
+                [item["state"] for item in response.context["guide"]["stages"]],
+                expected_states,
             )
+            self.assertContains(response, "<small>已完成</small>", count=current_index)
+            self.assertContains(response, "<small>当前</small>", count=1)
             if key.endswith("_sealed_upload"):
                 self.assertContains(response, "逐份关联审批原件")
                 self.assertTrue(response.context["guide"]["pending_uploads"])
@@ -218,6 +226,23 @@ class WorkbenchV2Tests(TestCase):
         self.assertNotContains(response, 'class="oa-actions"')
         self.assertContains(response, "工单资料库")
         self.assertTrue(all(s["state"] == "completed" for s in response.context["guide"]["stages"]))
+        self.assertContains(response, "<small>已完成</small>", count=3)
+
+    def test_terminated_order_keeps_finished_stages_completed(self):
+        self.start()
+        while self.order.stage == "ordering":
+            self.complete()
+            self.order.refresh_from_db()
+        self.assertEqual(self.order.stage, "acceptance")
+        self.order.terminate(by=self.actor)
+        self.order.save()
+        response = self.page(tab="all")
+        self.assertEqual(
+            [(s["key"], s["state"]) for s in response.context["guide"]["stages"]],
+            [("ordering", "completed"), ("acceptance", "pending"), ("payment", "pending")],
+        )
+        self.assertContains(response, "<small>已完成</small>", count=1)
+        self.assertNotContains(response, "<small>当前</small>")
 
     def test_action_success_and_errors_remain_in_v2(self):
         self.start()

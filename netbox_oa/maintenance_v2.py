@@ -90,7 +90,12 @@ def handling_guide(detail):
         if order.status == "completed":
             state = "completed"
         elif order.status == "active":
-            state = "current" if index == current_stage else "pending"
+            if index < current_stage:
+                state = "completed"
+            elif index == current_stage:
+                state = "current"
+        elif order.status == "terminated" and index < current_stage:
+            state = "completed"
         stages.append({"key": stage_key, "label": label, "state": state})
     required = [item for item in detail["materials"] if item["required_now"]]
     pending_uploads = [

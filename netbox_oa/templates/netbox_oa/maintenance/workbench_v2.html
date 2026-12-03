@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="{% static 'netbox_oa/maintenance-activity.css' %}?v=20261124-1">
 <link rel="stylesheet" href="{% static 'netbox_oa/flow_definition.css' %}">
 <link rel="stylesheet" href="{% static 'netbox_oa/maintenance-approval.css' %}?v=20261105-2">
-<link rel="stylesheet" href="{% static 'netbox_oa/maintenance-v2.css' %}?v=20261130-1">
+<link rel="stylesheet" href="{% static 'netbox_oa/maintenance-v2.css' %}?v=20261203-2">
 <div class="oa-workbench oa-inbox oa-industrial oa-v2 {% if mobile_detail %}oa-show-detail{% endif %}" data-detail-url="{{ detail_url }}" data-list-url="{{ list_url }}"{% if located_order %} data-located-order="true"{% endif %}>
   <div class="oa-upload-loading" data-oa-navigation-loading role="status" aria-label="正在加载工单" hidden><span class="spinner-border text-primary" aria-hidden="true"></span></div>
   <header class="oa-heading">
@@ -69,7 +69,7 @@
       </header>
       {% if outside_list %}<p class="oa-notice" data-oa-notice="info">该工单不在当前筛选范围。</p>{% endif %}
       <ol class="oa-v2-stages" aria-label="工单阶段">
-        {% for stage in guide.stages %}<li class="{{ stage.state }}" {% if stage.state == 'current' %}aria-current="step"{% endif %}><span>{{ forloop.counter }}</span>{{ stage.label }}{% if stage.state == 'current' %}<small>当前</small>{% endif %}</li>{% endfor %}
+        {% for stage in guide.stages %}<li class="{{ stage.state }}" {% if stage.state == 'current' %}aria-current="step"{% endif %}><span>{{ forloop.counter }}</span>{{ stage.label }}{% if stage.state == 'current' %}<small>当前</small>{% elif stage.state == 'completed' %}<small>已完成</small>{% endif %}</li>{% endfor %}
       </ol>
       {% if action_error %}{% if panel_id != 'routing' or not detail.can_act %}<div class="oa-action-error" data-oa-notice="danger" role="alert">{{ action_error }}{% if not detail.can_act and action_form.is_bound %}<p>你填写的意见：{{ action_form.comment.value|default:'（未填写）' }}</p>{% endif %}</div>{% endif %}{% endif %}
       <section class="oa-v2-guide{% if guide_collapsed %} oa-guide-collapsed{% endif %}" aria-label="本环节办理提醒">
