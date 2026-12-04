@@ -7,6 +7,11 @@ service_order_items = (
         permissions=["netbox_oa.view_workorderledger"],
     ),
     PluginMenuItem(
+        link="plugins:netbox_oa:sealledger_list",
+        link_text="用印台账",
+        permissions=["netbox_oa.view_sealledger"],
+    ),
+    PluginMenuItem(
         link="plugins:netbox_oa:maintenance_workbench_v2",
         link_text="维护服务工单",
         permissions=["netbox_oa.view_maintenanceorder"],

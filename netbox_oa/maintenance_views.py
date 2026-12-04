@@ -1701,13 +1701,21 @@ class MaintenancePrintView(LoginRequiredMixin, View):
                     key = document.order.steps_snapshot[task.position]["key"]
                     if key in ACCEPTANCE_SIGNING_NODES:
                         signatures[key] = task.evidence.get("signature", {})
-        print_return_url = document.order.get_absolute_url()
+        ledger_query = request.GET.get("ledger_query")
+        from_ledger = (
+            ledger_query is not None and request.user.has_perm("netbox_oa.view_sealledger")
+        )
+        print_return_url = (
+            reverse("plugins:netbox_oa:sealledger_list", query=QueryDict(ledger_query))
+            if from_ledger else document.order.get_absolute_url()
+        )
         response = render(
             request,
             "netbox_oa/maintenance/print.html",
             {
                 "document": document,
                 "print_return_url": print_return_url,
+                "print_from_ledger": from_ledger,
                 **codes,
                 "data": data,
                 "requested_at": data.get("requested_at", ""),

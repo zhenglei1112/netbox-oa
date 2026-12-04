@@ -23,6 +23,7 @@ function setup(decode, count = 2, responses = [true], embedded = false, seals = 
     },
     document: {
       getElementById: () => embedded ? null : button,
+      querySelector: () => null,
       body: {dataset: button.dataset, append(node) {handlers.feedback = node;}},
       querySelectorAll: selector => selector === '.print-code-template' ? templates : seals,
       createElement: () => ({setAttribute() {}, remove() {}}),
@@ -35,6 +36,27 @@ function setup(decode, count = 2, responses = [true], embedded = false, seals = 
   });
   return {active, handlers, button, requests, prints: () => prints};
 }
+
+test('close link falls back to navigation in an existing tab and closes a new print tab', () => {
+  let close;
+  let calls = 0;
+  const window = {history: {length: 2}, close() {calls++;}};
+  runInNewContext(source, {
+    window,
+    document: {
+      querySelector: () => ({addEventListener(_, callback) {close = callback;}}),
+      getElementById: () => null,
+      body: {dataset: {}},
+    },
+  });
+  close({});
+  assert.equal(calls, 0);
+  window.history.length = 1;
+  close({ctrlKey: true});
+  assert.equal(calls, 0);
+  close({});
+  assert.equal(calls, 1);
+});
 
 test('codes are added only on click, decoded before print and removed after printing', async () => {
   let resolve;

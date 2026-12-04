@@ -7,10 +7,12 @@ from . import maintenance_signature_views as signatures
 from . import maintenance_views as views
 from .ledger import WorkOrderLedgerView
 from .models import MaintenanceOrder
+from .seal_ledger import SealLedgerView
 
 urlpatterns = [
     path("maintenance/ledger/", WorkOrderLedgerView.as_view(), name="workorderledger_list"),
     path("maintenance/ledger/", WorkOrderLedgerView.as_view(), name="maintenanceorder_list"),
+    path("maintenance/seals/", SealLedgerView.as_view(), name="sealledger_list"),
     path("maintenance/preferences/guide/",
          views.MaintenanceGuidePreferenceView.as_view(), name="maintenance_guide_preference"),
     path("maintenance/preferences/push/",

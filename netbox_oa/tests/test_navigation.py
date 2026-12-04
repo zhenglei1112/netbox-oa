@@ -15,7 +15,10 @@ class NavigationTests(TestCase):
         )
         self.assertEqual(
             [item.link_text for item in service_items],
-            ["工单台账", "维护服务工单", "发起维护工单", "维护流程配置", "消息推送设置"],
+            [
+                "工单台账", "用印台账", "维护服务工单", "发起维护工单",
+                "维护流程配置", "消息推送设置",
+            ],
         )
         self.assertEqual(service_items + config_items, menu_items)
 
@@ -27,4 +30,9 @@ class NavigationTests(TestCase):
         item = next(m for m in menu_items if m.link_text == "工单台账")
         self.assertEqual(item.link, "plugins:netbox_oa:workorderledger_list")
         self.assertEqual(item.permissions, ["netbox_oa.view_workorderledger"])
+
+    def test_seal_ledger_menu_requires_seal_ledger_view_permission(self):
+        item = next(m for m in menu_items if m.link_text == "用印台账")
+        self.assertEqual(item.link, "plugins:netbox_oa:sealledger_list")
+        self.assertEqual(item.permissions, ["netbox_oa.view_sealledger"])
 

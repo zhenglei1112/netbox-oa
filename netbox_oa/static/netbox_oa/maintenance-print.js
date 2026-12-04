@@ -1,5 +1,8 @@
 (() => {
-  document.getElementById('close-print-window')?.addEventListener('click', () => window.close());
+  document.querySelector('[data-close-print-tab]')?.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (window.opener || window.history.length === 1) window.close();
+  });
   const button = document.getElementById('print-document');
   const settings = button?.dataset.auditUrl ? button.dataset : document.body.dataset;
   if (!settings.auditUrl) return;

@@ -680,6 +680,25 @@ class MaintenanceDocument(MaintenanceChangeLogMixin, ChangeLoggedModel):
         ]
 
 
+class SealLedger(models.Model):
+    """Read-only projection of stamped form versions with separate object permissions."""
+
+    objects = RestrictedQuerySet.as_manager()
+    order = models.ForeignKey(MaintenanceOrder, on_delete=models.DO_NOTHING, related_name="+")
+    material = models.CharField(max_length=20, choices=DOCUMENT_MATERIALS)
+    kind = models.CharField(max_length=20)
+    version = models.PositiveIntegerField()
+    removed_at = models.DateTimeField(null=True)
+    electronic_seal = models.JSONField()
+
+    class Meta:
+        managed = False
+        db_table = "netbox_oa_maintenancedocument"
+        default_permissions = ("view",)
+        verbose_name = "用印台账"
+        verbose_name_plural = "用印台账"
+
+
 class MaintenanceEvent(ChangeLoggedModel):
     order = models.ForeignKey(MaintenanceOrder, on_delete=models.PROTECT, related_name="events")
     task = models.ForeignKey(MaintenanceTask, on_delete=models.PROTECT, null=True, blank=True)
