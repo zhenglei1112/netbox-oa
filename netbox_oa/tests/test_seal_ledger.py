@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from netbox_oa.models import MaintenanceDocument, SealLedger
+from netbox_oa.models import MaintenanceDocument, MaintenanceSignature, SealLedger
 from netbox_oa.tests import test_maintenance
 
 
@@ -17,6 +17,7 @@ class SealLedgerTests(TestCase):
     start = test_maintenance.MaintenanceTests.start
     current = test_maintenance.MaintenanceTests.current
     complete = test_maintenance.MaintenanceTests.complete
+    upload = test_maintenance.MaintenanceTests.upload
 
     def url(self):
         return reverse("plugins:netbox_oa:sealledger_list")
@@ -85,6 +86,37 @@ class SealLedgerTests(TestCase):
         }
         self.assertEqual(self.row_ids(self.client.get(self.url(), filters)), [older.pk])
         self.assertEqual(self.row_ids(self.client.get(self.url(), {"q": "unmatched"})), [])
+
+    def test_stamped_previews_include_published_signatures_without_task_permission(self):
+        self.start()
+        reader = get_user_model().objects.create_user(username="form_reader")
+        reader.user_permissions.set(Permission.objects.filter(codename__in=(
+            "view_sealledger", "view_maintenanceorder", "view_maintenancedocument",
+        )))
+        self.client.force_login(reader)
+
+        for material, approval in (("order", "order_senior_seal"),
+                                   ("acceptance", "acceptance_company")):
+            with self.subTest(material=material):
+                while self.order.steps_snapshot[self.current().position]["key"] != approval:
+                    self.complete()
+                document = self.order.documents.get(material=material, kind="form")
+                url = reverse("plugins:netbox_oa:maintenance_print", args=[document.pk])
+                unsigned = self.client.get(url, {"ledger_query": ""})
+                self.assertNotContains(unsigned, 'class="handwritten-signature" src="data:')
+
+                self.complete()
+                stamped = self.client.get(url, {"ledger_query": ""})
+                self.assertContains(stamped, 'class="handwritten-signature" src="data:', count=3)
+                self.assertIn("no-store", stamped["Cache-Control"])
+
+                published = MaintenanceSignature.objects.filter(
+                    document=document, task__status="completed",
+                ).first()
+                private_image = reverse(
+                    "plugins:netbox_oa:maintenance_signature_image", args=[published.pk],
+                )
+                self.assertEqual(self.client.get(private_image).status_code, 403)
 
     def test_separate_permission_and_object_scope_apply_without_granting_detail_access(self):
         document = self.stamped_document("order", 7, "2026-11-01")

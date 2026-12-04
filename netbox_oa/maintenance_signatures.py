@@ -11,7 +11,9 @@ from secrets import compare_digest
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from PIL import Image, UnidentifiedImageError
 
 from .maintenance_materials import ACCEPTANCE_SIGNING_NODES, TASK_SIGNING_NODES
@@ -22,6 +24,74 @@ SIGNING_SALT = "netbox_oa.mobile_signature"
 SIGNING_SECONDS = 900
 SUBMISSION_SALT = "netbox_oa.mobile_signature_submission"
 SIGNING_NODES = TASK_SIGNING_NODES
+
+
+def print_signatures(document, user):
+    """A stamped form includes the published signatures for that exact version."""
+    material = document.material
+    if material not in {"order", "acceptance"}:
+        return {}
+
+    seal = document.electronic_seal
+    sealed_at = None
+    if (
+        seal.get("image") and seal.get("document_id") == document.pk
+        and seal.get("version") == document.version and seal.get("approved_at")
+    ):
+        sealed_at = parse_datetime(seal["approved_at"])
+
+    sessions = MaintenanceSignature.objects.filter(document=document, cancelled=False)
+    tasks = document.order.tasks.filter(status="completed")
+    if sealed_at:
+        tasks = tasks.filter(completed_at__lte=sealed_at)
+    else:
+        tasks = tasks.restrict(user, "view")
+    signatures = {}
+    keys = ACCEPTANCE_SIGNING_NODES
+    evidence_ids = {document.pk}
+    if material == "order":
+        keys = {"order_correction", "order_review", "order_final"}
+        evidence_ids.update(document.derived_documents.values_list("pk", flat=True))
+        submitted = sessions.filter(task__isnull=True, submitted_at__isnull=False)
+        if sealed_at:
+            submitted = submitted.filter(submitted_at__lte=sealed_at)
+        applicant = submitted.select_related("signer").defer("image").order_by("-pk").first()
+        if applicant:
+            signatures["applicant"] = {
+                "name": applicant.signer.get_full_name() or applicant.signer.get_username(),
+                "user_id": applicant.signer_id,
+                "date": timezone.localdate(applicant.submitted_at).isoformat(),
+                "image_id": applicant.pk,
+            }
+
+    tasks = tasks.filter(**{f"evidence__{material}__in": evidence_ids})
+    steps = document.order.steps_snapshot
+    for task in tasks.only("position", "evidence").order_by("pk"):
+        key = steps[task.position]["key"]
+        if key in keys:
+            label = "applicant" if key == "order_correction" else key
+            signatures[label] = {**task.evidence.get("signature", {}), "task_id": task.pk}
+
+    if sealed_at:
+        images = sessions.only("task", "image").in_bulk(
+            [
+                signature["image_id"]
+                for signature in signatures.values() if signature.get("image_id")
+            ],
+        )
+        for signature in signatures.values():
+            image = images.get(signature.get("image_id"))
+            if image and image.task_id == signature.get("task_id") and image.image:
+                signature["image_url"] = "data:image/png;base64," + base64.b64encode(
+                    image.image,
+                ).decode("ascii")
+    else:
+        for signature in signatures.values():
+            if signature.get("image_id"):
+                signature["image_url"] = reverse(
+                    "plugins:netbox_oa:maintenance_signature_image", args=[signature["image_id"]],
+                )
+    return signatures
 
 
 @contextmanager

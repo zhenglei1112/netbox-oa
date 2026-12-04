@@ -56,6 +56,7 @@ from .maintenance_materials import (
 from .maintenance_payments import payment_context
 from .maintenance_presentation import InboxPresentation
 from .maintenance_push import BarkPushError, send_test_push
+from .maintenance_signatures import print_signatures
 from .maintenance_v2 import handling_guide
 from .models import (
     MaintenanceDocument,
@@ -1637,6 +1638,7 @@ class MaintenanceCompanyFormView(LoginRequiredMixin, View):
 
 
 @method_decorator(xframe_options_sameorigin, name="dispatch")
+@method_decorator(never_cache, name="dispatch")
 class MaintenancePrintView(LoginRequiredMixin, View):
     def get(self, request, pk):
         document = get_object_or_404(
@@ -1654,53 +1656,7 @@ class MaintenancePrintView(LoginRequiredMixin, View):
             codes = print_codes(document.order.number, request.build_absolute_uri(
                 reverse("plugins:netbox_oa:maintenance_verify", args=[document.pk])
             ))
-        signatures = {}
-        if document.material == "order":
-            from .models import MaintenanceSignature
-
-            submitted = (
-                MaintenanceSignature.objects.filter(
-                    document=document,
-                    task__isnull=True,
-                    submitted_at__isnull=False,
-                    cancelled=False,
-                )
-                .select_related("signer")
-                .order_by("-pk")
-                .first()
-            )
-            if submitted:
-                signatures["applicant"] = {
-                    "name": submitted.signer.get_full_name() or submitted.signer.get_username(),
-                    "user_id": submitted.signer_id,
-                    "date": timezone.localdate(submitted.submitted_at).isoformat(),
-                    "image_id": submitted.pk,
-                }
-            evidence_ids = {document.pk, *document.derived_documents.values_list("pk", flat=True)}
-            for task in document.order.tasks.restrict(request.user, "view").filter(
-                status="completed"
-            ):
-                if (
-                    isinstance(task.evidence.get("order"), int)
-                    and task.evidence["order"] in evidence_ids
-                ):
-                    node = document.order.steps_snapshot[task.position]
-                    if node["key"] in {
-                        "order_correction",
-                        "order_review",
-                        "order_final",
-                    }:
-                        signatures[
-                            "applicant" if node["key"] == "order_correction" else node["key"]
-                        ] = task.evidence.get("signature", {})
-        if document.material == "acceptance":
-            for task in document.order.tasks.restrict(request.user, "view").filter(
-                status="completed"
-            ).order_by("pk"):
-                if task.evidence.get("acceptance") == document.pk:
-                    key = document.order.steps_snapshot[task.position]["key"]
-                    if key in ACCEPTANCE_SIGNING_NODES:
-                        signatures[key] = task.evidence.get("signature", {})
+        signatures = print_signatures(document, request.user)
         ledger_query = request.GET.get("ledger_query")
         from_ledger = (
             ledger_query is not None and request.user.has_perm("netbox_oa.view_sealledger")
