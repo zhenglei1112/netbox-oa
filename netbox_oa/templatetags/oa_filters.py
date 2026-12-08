@@ -11,6 +11,13 @@ from netbox_oa.time_display import format_duration
 register = template.Library()
 
 
+@register.simple_tag
+def oa_table_query(request, field, value):
+    query = request.GET.copy()
+    query[field] = value
+    return f"?{query.urlencode()}"
+
+
 @register.filter
 def service_type_badges(value):
     from netbox_oa.maintenance_presentation import service_type_badges as render_badges

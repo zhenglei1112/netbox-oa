@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 DEFAULT_CONTRACT_TYPE_NUMBER_CODES = {"1": "W", "2": "K", "3": "D"}
 
 
@@ -11,7 +11,7 @@ class NetBoxOAConfig(PluginConfig):
     version = __version__
     base_url = "oa"
     min_version = "4.4.2"
-    max_version = "4.6.99"
+    max_version = "4.7.6"
     django_apps = ["django_fsm_log"]
     default_auto_field = "django.db.models.BigAutoField"
     default_settings = {

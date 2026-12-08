@@ -163,6 +163,7 @@ class ContractOrderTests(TestCase):
         MaintenanceOrder.objects.filter(pk=copy.pk).update(contract_id=self.contract.pk + 1)
         request = RequestFactory().get("/contract/", {
             "invoices_page": 3, "oa_orders-page": 2, "oa_orders-sort": "number",
+            "status": ["draft", "active"],
         })
         request.user = self.actor
         queryset = contract_orders(self.actor, self.contract.pk)
@@ -176,7 +177,12 @@ class ContractOrderTests(TestCase):
         self.assertEqual(str(table.order_by), "number")
         html = ContractOrders({"request": request, "object": self.contract}).right_page()
         self.assertIn("invoices_page=3", html)
-        self.assertIn("oa_orders-page=1", html)
+        self.assertInHTML(
+            '<a class="btn btn-ghost-primary" '
+            'href="?invoices_page=3&amp;oa_orders-page=1&amp;oa_orders-sort=number'
+            '&amp;status=draft&amp;status=active">上一页</a>',
+            html,
+        )
         self.assertIn("查看办理流程", html)
         self.assertIn("查看材料", html)
         self.assertIn('aria-label="服务工单"', html)

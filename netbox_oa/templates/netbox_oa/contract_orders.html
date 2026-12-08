@@ -1,5 +1,5 @@
 {% include 'netbox_oa/inc/notifications.html' %}
-{% load static django_tables2 %}
+{% load static django_tables2 oa_filters %}
 <link rel="stylesheet" href="{% static 'netbox_oa/contract-orders.css' %}">
 <script src="{% static 'netbox_oa/contract-orders.js' %}" defer></script>
 {% url 'plugins:netbox_contract:invoice_add' as oa_invoice_add_url %}
@@ -8,9 +8,9 @@
   <div class="table-responsive">{% render_table oa_table 'inc/table.html' %}</div>
   {% if oa_table.page.has_other_pages %}
   <nav class="card-footer d-flex align-items-center gap-3" aria-label="关联工单分页">
-    {% if oa_table.page.has_previous %}<a class="btn btn-ghost-primary" href="{% querystring oa_table.prefixed_page_field=oa_table.page.previous_page_number %}">上一页</a>{% endif %}
+    {% if oa_table.page.has_previous %}<a class="btn btn-ghost-primary" href="{% oa_table_query request oa_table.prefixed_page_field oa_table.page.previous_page_number %}">上一页</a>{% endif %}
     <span>第 {{ oa_table.page.number }} / {{ oa_table.paginator.num_pages }} 页 · 共 {{ oa_table.paginator.count }} 条</span>
-    {% if oa_table.page.has_next %}<a class="btn btn-ghost-primary" href="{% querystring oa_table.prefixed_page_field=oa_table.page.next_page_number %}">下一页</a>{% endif %}
+    {% if oa_table.page.has_next %}<a class="btn btn-ghost-primary" href="{% oa_table_query request oa_table.prefixed_page_field oa_table.page.next_page_number %}">下一页</a>{% endif %}
   </nav>
   {% endif %}
 </section>

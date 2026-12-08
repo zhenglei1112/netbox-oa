@@ -51,8 +51,6 @@ general_config_items = (
     ),
 )
 
-menu_items = service_order_items + general_config_items
-
 menu = PluginMenu(
     label="OA 工作流",
     groups=(
