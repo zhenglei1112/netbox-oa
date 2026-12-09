@@ -4,6 +4,7 @@ from importlib import import_module
 
 from django.apps import apps
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import (
     Case,
@@ -114,17 +115,19 @@ class ContractOrderPaymentsView(ContractOrderMixin, LoginRequiredMixin, View):
         })
 
 
-def payment_fault_filter(invoices):
-    """Union each payment's own date/tag criteria; never widen gaps between payments."""
+def payment_fault_filter(invoices, creator_ids):
+    """Keep each payment's period, tags and creator together when combining filters."""
     criteria = Q(pk__in=[])
     for invoice in invoices:
-        if not invoice.period_start or not invoice.period_end:
+        creator_id = creator_ids.get(invoice.pk)
+        if creator_id is None or not invoice.period_start or not invoice.period_end:
             continue
         if invoice.period_start > invoice.period_end:
             continue
         payment = Q(
             fault_occurrence_time__date__gte=invoice.period_start,
             fault_occurrence_time__date__lte=invoice.period_end,
+            line_manager_id=creator_id,
         )
         tags = [tag.pk for tag in invoice.tags.all()]
         if tags:
@@ -141,8 +144,20 @@ def linked_payment_faults(request, contract_id, invoices):
     # Evaluate once so payment rows, contracts and tags are shared by both tables.
     payments = list(invoices)
     prefetch_related_objects(payments, "tags")
+    creator_ids = {}
+    if payments:
+        from core.choices import ObjectChangeActionChoices
+        from core.models import ObjectChange
+
+        creation_logs = ObjectChange.objects.filter(
+            changed_object_type=ContentType.objects.get_for_model(invoices.model),
+            changed_object_id__in=[payment.pk for payment in payments],
+            action=ObjectChangeActionChoices.ACTION_CREATE,
+        ).order_by("time", "pk").values_list("changed_object_id", "user_id")
+        for payment_id, creator_id in creation_logs:
+            creator_ids.setdefault(payment_id, creator_id)
     faults = model.objects.restrict(request.user, "view").filter(
-        payment_fault_filter(payments), contract_id=contract_id
+        payment_fault_filter(payments, creator_ids), contract_id=contract_id
     ).distinct().select_related("duty_officer", "interruption_location_a").prefetch_related(
         "interruption_location", "tags"
     ).order_by("-fault_occurrence_time", "-pk")

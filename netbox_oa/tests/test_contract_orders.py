@@ -444,39 +444,50 @@ class ContractOrderTests(TestCase):
 
 
 class PaymentFaultFilterTests(SimpleTestCase):
-    def payment(self, start, end, tags=()):
+    def payment(self, pk, start, end, tags=()):
         return SimpleNamespace(
-            period_start=start, period_end=end,
+            pk=pk, period_start=start, period_end=end,
             tags=SimpleNamespace(all=lambda: [SimpleNamespace(pk=pk) for pk in tags]),
         )
 
-    def test_periods_and_tags_stay_grouped_per_payment(self):
+    def test_periods_tags_and_creators_stay_grouped_per_payment(self):
         from netbox_oa.contract_views import payment_fault_filter
 
-        first = self.payment(date(2026, 1, 1), date(2026, 1, 2), (1, 2))
-        second = self.payment(date(2026, 2, 1), date(2026, 2, 2), (3,))
+        first = self.payment(10, date(2026, 1, 1), date(2026, 1, 2), (1, 2))
+        second = self.payment(20, date(2026, 2, 1), date(2026, 2, 2), (3,))
         expected = Q(pk__in=[]) | (
             Q(fault_occurrence_time__date__gte=first.period_start,
-              fault_occurrence_time__date__lte=first.period_end) & Q(tags__pk__in=[1, 2])
+              fault_occurrence_time__date__lte=first.period_end,
+              line_manager_id=100) & Q(tags__pk__in=[1, 2])
         ) | (
             Q(fault_occurrence_time__date__gte=second.period_start,
-              fault_occurrence_time__date__lte=second.period_end) & Q(tags__pk__in=[3])
+              fault_occurrence_time__date__lte=second.period_end,
+              line_manager_id=200) & Q(tags__pk__in=[3])
         )
-        self.assertEqual(payment_fault_filter([first, second]), expected)
+        self.assertEqual(payment_fault_filter([first, second], {10: 100, 20: 200}), expected)
 
     def test_no_payment_or_invalid_dates_match_nothing(self):
         from netbox_oa.contract_views import payment_fault_filter
 
-        self.assertEqual(payment_fault_filter([]), Q(pk__in=[]))
+        self.assertEqual(payment_fault_filter([], {}), Q(pk__in=[]))
         self.assertEqual(payment_fault_filter([
-            self.payment(None, date(2026, 1, 1)),
-            self.payment(date(2026, 2, 1), date(2026, 1, 1)),
-        ]), Q(pk__in=[]))
+            self.payment(10, None, date(2026, 1, 1)),
+            self.payment(20, date(2026, 2, 1), date(2026, 1, 1)),
+        ], {10: 100, 20: 200}), Q(pk__in=[]))
 
-    def test_untagged_payment_filters_only_its_period(self):
+    def test_untagged_payment_filters_by_period_and_creator(self):
         from netbox_oa.contract_views import payment_fault_filter
 
         start, end = date(2026, 1, 1), date(2026, 1, 3)
-        self.assertEqual(payment_fault_filter([self.payment(start, end)]), Q(pk__in=[]) | Q(
-            fault_occurrence_time__date__gte=start, fault_occurrence_time__date__lte=end
+        self.assertEqual(payment_fault_filter([self.payment(10, start, end)], {10: 100}), Q(pk__in=[]) | Q(
+            fault_occurrence_time__date__gte=start,
+            fault_occurrence_time__date__lte=end,
+            line_manager_id=100,
         ))
+
+    def test_missing_creation_log_or_deleted_creator_matches_nothing(self):
+        from netbox_oa.contract_views import payment_fault_filter
+
+        start, end = date(2026, 1, 1), date(2026, 1, 3)
+        payments = [self.payment(10, start, end), self.payment(20, start, end)]
+        self.assertEqual(payment_fault_filter(payments, {20: None}), Q(pk__in=[]))
