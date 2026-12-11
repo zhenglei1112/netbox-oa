@@ -42,8 +42,8 @@ const python = process.env.PYTHON || path.resolve(
     assert.match(await firstRow.locator('td').nth(5).innerText(), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     const actionButtons = firstRow.locator('[data-oa-contract-open]');
     assert.equal(await actionButtons.first().innerText(), '');
-    assert.match(await actionButtons.first().getAttribute('class'), /btn-outline-primary/);
-    assert.match(await actionButtons.last().getAttribute('class'), /btn-outline-info/);
+    assert.match(await actionButtons.first().getAttribute('class'), /\bbtn-primary\b/);
+    assert.match(await actionButtons.last().getAttribute('class'), /\bbtn-info\b/);
     const alignment = await actionButtons.first().evaluate(node => {
       const cell = node.closest('td').getBoundingClientRect();
       const group = node.parentElement.getBoundingClientRect();

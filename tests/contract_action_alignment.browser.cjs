@@ -9,9 +9,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     const netbox = process.env.NETBOX_SOURCE;
     assert.ok(netbox, 'Set NETBOX_SOURCE to a local NetBox source checkout');
     const buttons = native => `
-      <button class="btn btn-sm btn-outline-primary">F</button>
-      <form style="display:inline"><button class="btn btn-sm btn-outline-primary">S</button></form>
-      <form style="display:inline"><button class="btn btn-sm btn-outline-info">D</button></form>
+      <button class="btn btn-sm btn-primary">F</button>
+      <form style="display:inline"><button class="btn btn-sm btn-primary">S</button></form>
+      <form style="display:inline"><button class="btn btn-sm btn-info">D</button></form>
       <span class="btn-group dropdown"><a class="btn btn-warning ${native ? 'btn-sm' : ''}">E</a>
         <a class="btn btn-warning dropdown-toggle ${native ? 'btn-sm' : 'dropdown-toggle-split'}"
           ${native ? 'style="padding-left:2px"' : ''}></a></span>`;

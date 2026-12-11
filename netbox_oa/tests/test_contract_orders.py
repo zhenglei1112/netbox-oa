@@ -190,8 +190,8 @@ class ContractOrderTests(TestCase):
         self.assertRegex(
             table.rows[0].get_cell("created"), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$",
         )
-        self.assertIn('class="btn btn-outline-primary"', html)
-        self.assertIn('class="btn btn-outline-info"', html)
+        self.assertIn('class="btn btn-primary"', html)
+        self.assertIn('class="btn btn-info"', html)
         self.assertIn('class="btn-group dropdown"', html)
         self.assertIn('data-bs-toggle="dropdown"', html)
         self.assertIn('class="dropdown-menu dropdown-menu-end"', html)
