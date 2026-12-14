@@ -23,6 +23,7 @@ from . import maintenance_services as services
 from .maintenance_contracts import order_object_links
 from .maintenance_diagram import build_diagram
 from .maintenance_flow import (
+    CONTRACT_MANAGED_PAYMENT_STEPS,
     FLOW_NAME,
     MATERIALS,
     RETIRED_MATERIALS,
@@ -372,17 +373,24 @@ def presentation(
         ):
             links.append(link)
     payment_contract_stage = bool(node.get("payment_contract_stage"))
-    payment_data = payment_context(order, user) if payment_contract_stage else {}
+    contract_managed_payment = node.get("key") in CONTRACT_MANAGED_PAYMENT_STEPS
+    payment_data = (
+        payment_context(order, user)
+        if payment_contract_stage or contract_managed_payment
+        else {}
+    )
     return {
         **summary,
         **payment_data,
         **order_object_links(order, user),
         "has_stage_operations": bool(
             payment_contract_stage
+            or contract_managed_payment
             or node.get("kind") == "external"
             or node.get("key") in TASK_SIGNING_NODES
         ),
         "payment_contract_stage": payment_contract_stage,
+        "contract_managed_payment": contract_managed_payment,
         "payment_application": node.get("key") == "payment_eip",
         "company_approval": node.get("key") in {"order_senior_seal", "acceptance_company"},
         "can_mobile_sign": bool(
@@ -489,12 +497,15 @@ class MaintenanceFlowDefinitionView(LoginRequiredMixin, View):
                     rules.append(
                         "点击付款信息进入外购合同详情页，由工单发起人维护付款信息后提交"
                         if step_key == "payment_plan"
-                        else "点击付款信息进入外购合同详情页，核对付款信息后审核"
+                        else (
+                            "前往外购合同详情页核对付款信息，将付款状态修改为“已提交”并保存后自动推进，"
+                            "不在 OA 中手动同意"
+                        )
                     )
                     rules.append(
                         "上传付款通知书、电子发票，材料齐备后提交部门审核"
                         if step_key == "payment_plan"
-                        else "查阅付款通知书、电子发票；需修改时退回生成付款"
+                        else "查阅付款通知书、电子发票；需修改时可退回生成付款"
                     )
                 elif step.get("scan_material"):
                     material_key = step["scan_material"]
@@ -512,7 +523,14 @@ class MaintenanceFlowDefinitionView(LoginRequiredMixin, View):
                 if step_key in {"order_senior_seal", "acceptance_company"}:
                     rules.append("审批通过后自动在本次电子表单上加盖公章和审批日期")
                 if step["kind"] == "external":
-                    rules.append("必填外部付款申请单号，由经办人登记申请结果")
+                    rules.append(
+                        (
+                            "前往外购合同详情页将付款状态修改为“已支付”并保存，"
+                            "系统自动推进并完成工单，不在 OA 中手动提交"
+                        )
+                        if step_key == "payment_eip"
+                        else "必填外部付款申请单号，由经办人登记申请结果"
+                    )
                 nodes.append(
                     {
                         **step,
@@ -536,11 +554,15 @@ class MaintenanceFlowDefinitionView(LoginRequiredMixin, View):
                         else "",
                         "payment_label": payments.get(step["payment"], ""),
                         "completion_label": (
-                            "工单完成；付款申请已提交"
+                            "工单完成；付款已支付"
                             if step["key"] == "payment_eip"
                             else "重新进入工单复核"
                             if step.get("return_only")
                             else "进入下一环节"
+                        ),
+                        "allows_countersign": (
+                            step["kind"] == "approval"
+                            and step["key"] not in CONTRACT_MANAGED_PAYMENT_STEPS
                         ),
                         "rules": rules,
                     }
@@ -554,7 +576,9 @@ class MaintenanceFlowDefinitionView(LoginRequiredMixin, View):
                     "填写验收单并上传服务报告、服务验收申请单，申请人、复核人和部门审核人签名后，"
                     "公司审批通过后自动加盖电子公章和日期，进入付款申请。"
                 ),
-                "payment": "在合同中维护付款信息，经部门审核后登记外部付款申请。",
+                "payment": (
+                    "在合同中维护付款信息，付款部门审核与付款环节由外购合同修正付款状态后自动推进。"
+                ),
             }
             nodes.sort(key=lambda node: bool(node.get("return_only")))
             stages.append(
@@ -1183,11 +1207,14 @@ class MaintenanceTaskActionView(LoginRequiredMixin, View):
             kwargs = {"comment": data["comment"]}
             if operation == "complete":
                 kwargs = {
-                    key: data[key]
-                    for key in (
-                        "comment",
-                        "external_reference",
-                    )
+                    **{
+                        key: data[key]
+                        for key in (
+                            "comment",
+                            "external_reference",
+                        )
+                    },
+                    "allow_contract_managed": False,
                 }
             elif operation in {"transfer", "countersign"}:
                 kwargs["user_id"] = data["user_id"].pk if data["user_id"] else None

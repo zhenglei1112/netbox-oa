@@ -57,6 +57,7 @@ class MaintenanceTodoListWidget(DashboardWidget):
     height = 4
 
     def render(self, request):
+        from .maintenance_flow import CONTRACT_MANAGED_PAYMENT_STEPS
         from .maintenance_services import quick_complete_comment
         from .maintenance_views import actionable_tasks
 
@@ -66,9 +67,15 @@ class MaintenanceTodoListWidget(DashboardWidget):
                 position=F("order__current_position"),
             ).select_related("order__requester").order_by("deadline", "pk")
             for task in tasks:
+                node = task.order.steps_snapshot[task.position]
                 rows.append({
                     "task": task,
                     "comment": quick_complete_comment(task),
+                    "disabled_title": (
+                        "请前往外购合同模块修正付款状态，保存后将自动推进。"
+                        if node.get("key") in CONTRACT_MANAGED_PAYMENT_STEPS
+                        else "此节点需要填写、上传或签名，请进入工单详情办理。"
+                    ),
                     "detail_url": task.order.get_absolute_url(),
                 })
         return render_to_string(

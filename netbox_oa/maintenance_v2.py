@@ -54,10 +54,16 @@ def handling_guide(detail):
             ]
             tone = "payment"
         elif key == "payment_review":
-            title = "核对结算依据与付款信息，完成付款审核"
+            title = "核对结算依据，在外购合同中提交付款自动推进"
             steps = [
                 "比对电子盖章验收单、服务验收申请单、付款通知书、电子发票及合同付款信息。",
-                "核对无误后同意；需调整时退回生成付款环节。",
+                "核对无误后请前往外购合同模块将付款状态修改为“已提交”并保存，系统将自动推进；材料有误时可退回生成付款环节。",
+            ]
+            tone = "payment"
+        elif key == "payment_eip":
+            title = "在外购合同中确认已支付，系统自动完成流程"
+            steps = [
+                "请前往外购合同模块将对应付款状态修改为“已支付”并保存，系统校验通过后将自动推进并完成工单。",
             ]
             tone = "payment"
         elif kind == "external":

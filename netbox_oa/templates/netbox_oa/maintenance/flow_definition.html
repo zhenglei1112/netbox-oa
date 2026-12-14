@@ -24,7 +24,7 @@
 <details class="card mb-3"><summary class="card-header">查看处理角色与用户组</summary><div class="card-body">
   <div class="row">
     {% for role in roles %}<div class="col-md-4 mb-2"><strong>{{ role.name }}</strong>：{% if role.group %}{{ role.group.name }}{% elif policy %}<span class="text-warning">未配置</span>{% else %}<span class="text-muted">选择配置后查看</span>{% endif %}</div>{% endfor %}
-    <div class="col-md-4 mb-2"><strong>线路主管</strong>：每张工单指定的负责人，办理最后的付款申请登记</div>
+    <div class="col-md-4 mb-2"><strong>线路主管</strong>：每张工单指定的负责人，跟进外购合同付款自动完成</div>
     <div class="col-md-4 mb-2"><strong>发起人</strong>：创建该工单的用户，办理草稿签名与提交、工单修正、验收申请、生成付款</div>
   </div>
 </div></details>
@@ -35,7 +35,7 @@
     <li>维护服务工单和工单服务验收单各一份，修订保存新版本；服务报告和服务验收申请单允许多份，上传时明确新增或更新，更新保留份号和历史版本。</li>
     <li>覆盖保留历史版本；删除须有材料删除权限，删除后旧版本不计入当前材料。</li>
     <li>维护服务工单和工单服务验收单仅保留电子件，公司审批通过后自动在获批版本加盖电子公章和审批日期；修订版本须重新审批，历史版本按权限查阅。</li>
-    <li>生成付款和付款部门审核时核对合同付款信息；最后登记外部付款申请单号。</li>
+    <li>生成付款由发起人维护合同付款信息并上传材料；付款部门审核与付款环节由外购合同分别修改付款状态为“已提交”、“已支付”后自动推进。</li>
   </ul>
 </div></details>
 <nav class="d-flex flex-wrap gap-2 mb-3" aria-label="流程阶段">
@@ -72,7 +72,7 @@
         {% for line in node.label_lines %}<text class="oa-flow-name" x="{{ node.cx }}" y="{{ line.y }}">{{ line.text }}</text>{% endfor %}
         <text class="oa-flow-role" x="{{ node.cx }}" y="{{ node.role_y }}">{{ node.role_label }}</text>
       </a>{% endfor %}
-      <text class="oa-flow-terminal" x="{{ diagram.end_x }}" y="{{ diagram.end_y }}">付款申请已提交 · 工单完成</text>
+      <text class="oa-flow-terminal" x="{{ diagram.end_x }}" y="{{ diagram.end_y }}">付款已支付 · 工单完成</text>
     </svg>
   </div>
 </section>
@@ -87,7 +87,7 @@
       <td>{{ node.role_label }}{% if node.group %}<div class="text-muted">{{ node.group.name }}</div>{% elif node.role != 'owner' and node.role != 'requester' and policy %}<div class="text-warning">未配置</div>{% endif %}</td>
       <td>{% for material in node.materials %}<div>{{ material }}</div>{% endfor %}{% for rule in node.rules %}<div class="text-muted">{{ rule }}</div>{% endfor %}{% if not node.materials and not node.rules %}办理确认{% endif %}<div class="text-muted">时限：{{ node.sla_hours|duration_hours }}</div></td>
       <td>{% if node.return_label %}{{ node.return_label }}{% else %}不支持退回{% endif %}</td>
-      <td>{{ node.completion_label }}{% if node.payment_label %}<div class="text-muted">付款状态：{{ node.payment_label }}</div>{% endif %}{% if node.kind == 'approval' %}<div class="text-muted">支持加签；加签完成后继续</div>{% endif %}</td>
+      <td>{{ node.completion_label }}{% if node.payment_label %}<div class="text-muted">付款状态：{{ node.payment_label }}</div>{% endif %}{% if node.allows_countersign %}<div class="text-muted">支持加签；加签完成后继续</div>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
 </section>

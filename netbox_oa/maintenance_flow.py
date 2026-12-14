@@ -7,6 +7,7 @@ STAGES = (
     ("acceptance", "工单验收"),
     ("payment", "付款申请"),
 )
+CONTRACT_MANAGED_PAYMENT_STEPS = frozenset({"payment_review", "payment_eip"})
 ROLES = (
     ("reviewer", "复核人"),
     ("department", "部门负责人"),
@@ -134,6 +135,6 @@ def build_steps(groups, sla_hours):
         "payment_eip",
         "付款",
         "external",
-        payment="requested",
+        payment="paid",
     )
     return nodes

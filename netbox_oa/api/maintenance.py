@@ -173,6 +173,8 @@ class TaskViewSet(TransitionViewMixin, NetBoxReadOnlyModelViewSet):
             "countersign": ("user_id", "comment"),
         }[operation]
         kwargs = {key: data.validated_data[key] for key in fields if key in data.validated_data}
+        if operation == "complete":
+            kwargs["allow_contract_managed"] = False
         if operation in {"transfer", "countersign"} and "user_id" not in kwargs:
             raise serializers.ValidationError("请选择目标人员。")
         handlers = {

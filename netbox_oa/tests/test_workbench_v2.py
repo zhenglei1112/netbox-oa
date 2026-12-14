@@ -218,8 +218,16 @@ class WorkbenchV2Tests(TestCase):
             if key.endswith("_sealed_upload"):
                 self.assertContains(response, "逐份关联审批原件")
                 self.assertTrue(response.context["guide"]["pending_uploads"])
+            if key == "payment_review":
+                self.assertContains(response, "前往外购合同")
+                self.assertContains(response, "退回补正")
+                self.assertNotContains(response, "/complete/")
+                self.assertNotContains(response, "panel=routing")
             if key == "payment_eip":
-                self.assertContains(response, 'name="external_reference"')
+                self.assertContains(response, "前往外购合同")
+                self.assertNotContains(response, 'name="external_reference"')
+                self.assertNotContains(response, "/complete/")
+                self.assertNotContains(response, "panel=routing")
             self.complete()
         self.assertEqual(len(seen), 10)
         response = self.page()
@@ -324,3 +332,114 @@ class WorkbenchV2Tests(TestCase):
             self.client.get(reverse("plugins:netbox_oa:maintenance_workbench_v2")).status_code,
             302,
         )
+
+    def test_contract_managed_payment_steps_block_oa_complete_and_allow_contract_advance(self):
+        self.reach("payment_review")
+        review_task = self.current()
+        reviewer = acting_user(self, review_task)
+        response = self.page()
+        self.assertContains(response, "本环节不在 OA 中手动提交")
+        self.assertContains(response, "前往外购合同")
+        self.assertContains(
+            response, reverse("plugins:netbox_contract:contract", args=[self.contract.pk])
+        )
+        self.assertContains(response, "退回补正")
+        self.assertNotContains(response, "/complete/")
+        self.assertNotContains(response, "panel=routing")
+
+        self.client.force_login(reviewer)
+        complete_url = reverse(
+            "plugins:netbox_oa:maintenancetask_action", args=[review_task.pk, "complete"]
+        )
+        blocked = self.client.post(complete_url, {"comment": "手动同意"})
+        self.assertEqual(blocked.status_code, 400)
+        self.assertContains(blocked, "外购合同", status_code=400)
+        review_task.refresh_from_db()
+        self.assertEqual(review_task.status, "pending")
+
+        api_url = f"/api/maintenance/tasks/{review_task.pk}/complete/"
+        api_blocked = self.client.post(api_url, {"comment": "API 手动同意"})
+        self.assertEqual(api_blocked.status_code, 400)
+        review_task.refresh_from_db()
+        self.assertEqual(review_task.status, "pending")
+
+        other = self.worker("payment_route_blocked")
+        for op in ("transfer", "countersign"):
+            route_url = reverse(
+                "plugins:netbox_oa:maintenancetask_action", args=[review_task.pk, op]
+            )
+            route_blocked = self.client.post(
+                route_url, {"user_id": other.pk, "comment": "尝试流转"}
+            )
+            self.assertEqual(route_blocked.status_code, 400)
+            api_route_blocked = self.client.post(
+                f"/api/maintenance/tasks/{review_task.pk}/{op}/",
+                {"user_id": other.pk, "comment": "尝试 API 流转"},
+            )
+            self.assertEqual(api_route_blocked.status_code, 400)
+
+        return_url = reverse(
+            "plugins:netbox_oa:maintenancetask_action", args=[review_task.pk, "return"]
+        )
+        returned = self.client.post(return_url, {"comment": "发票需更新"})
+        self.assertEqual(returned.status_code, 302)
+        self.order.refresh_from_db()
+        self.assertEqual(
+            self.order.steps_snapshot[self.order.current_position]["key"], "payment_plan"
+        )
+
+        # Re-enter payment_review and advance via service call (as netbox-contract does).
+        self.complete()
+        review_task = self.current()
+        self.assertEqual(
+            self.order.steps_snapshot[review_task.position]["key"], "payment_review"
+        )
+        services.complete_task(
+            pk=review_task.pk,
+            actor=acting_user(self, review_task),
+            comment="付款已提交，校验通过，自动流转。",
+        )
+        self.order.refresh_from_db()
+        eip_task = self.current()
+        self.assertEqual(self.order.steps_snapshot[eip_task.position]["key"], "payment_eip")
+
+        response = self.page()
+        self.assertContains(response, "本环节不在 OA 中手动提交")
+        self.assertContains(response, "前往外购合同")
+        self.assertContains(
+            response, reverse("plugins:netbox_contract:contract", args=[self.contract.pk])
+        )
+        self.assertNotContains(response, 'name="external_reference"')
+        self.assertNotContains(response, 'class="oa-common-actions"')
+        self.assertNotContains(response, "/complete/")
+        self.assertNotContains(response, "panel=routing")
+
+        eip_actor = acting_user(self, eip_task)
+        self.client.force_login(eip_actor)
+        eip_complete_url = reverse(
+            "plugins:netbox_oa:maintenancetask_action", args=[eip_task.pk, "complete"]
+        )
+        eip_blocked = self.client.post(
+            eip_complete_url, {"external_reference": "EIP-MANUAL-1", "comment": "手动登记"}
+        )
+        self.assertEqual(eip_blocked.status_code, 400)
+        self.assertContains(eip_blocked, "外购合同", status_code=400)
+        eip_task.refresh_from_db()
+        self.assertEqual(eip_task.status, "pending")
+
+        eip_api_url = f"/api/maintenance/tasks/{eip_task.pk}/complete/"
+        eip_api_blocked = self.client.post(
+            eip_api_url, {"external_reference": "EIP-MANUAL-1", "comment": "API 手动登记"}
+        )
+        self.assertEqual(eip_api_blocked.status_code, 400)
+        eip_task.refresh_from_db()
+        self.assertEqual(eip_task.status, "pending")
+
+        services.complete_task(
+            pk=eip_task.pk,
+            actor=eip_actor,
+            comment="付款已支付，校验通过，自动流转。",
+            external_reference="NetBox付款记录 #1（已支付）：Y-GD",
+        )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "completed")

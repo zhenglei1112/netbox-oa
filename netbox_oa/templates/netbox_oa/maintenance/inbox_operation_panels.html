@@ -1,4 +1,4 @@
-{% if detail.can_act %}
+{% if detail.can_act and not detail.contract_managed_payment %}
 <dialog class="oa-panel" id="routing" aria-labelledby="oa-routing-title" data-oa-inline-errors {% if panel_id == 'routing' %}open{% endif %}>
   <header class="oa-panel-header"><div><span class="oa-eyebrow">{{ detail.current.name }}</span><h2 id="oa-routing-title">转办{% if detail.current.kind == 'approval' %} / 加签{% endif %}</h2></div><a class="btn btn-ghost-secondary oa-close" data-oa-close href="{{ detail_url }}" aria-label="关闭转办及加签">×</a></header>
   <div class="oa-panel-body">

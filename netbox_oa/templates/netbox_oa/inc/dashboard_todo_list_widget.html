@@ -11,7 +11,7 @@
           <input type="checkbox" class="form-check-input" data-todo-complete
                  aria-label="快速办理 {{ row.task.order.number }}"
                  {% if row.comment %}title="{{ row.task.name }}：{{ row.comment }}"
-                 {% else %}disabled title="此节点需要填写、上传或签名，请进入工单详情办理。"{% endif %}>
+                 {% else %}disabled title="{{ row.disabled_title|default:'此节点需要填写、上传或签名，请进入工单详情办理。' }}"{% endif %}>
         </form>
         <a class="oa-todo-content" href="{{ row.detail_url }}">
           <span class="oa-todo-number">{{ row.task.order.number }}</span>

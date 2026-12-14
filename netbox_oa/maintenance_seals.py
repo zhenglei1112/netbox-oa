@@ -28,9 +28,20 @@ def stamp_approved_form(order, task, actor):
     approval = task if position == task.position else order.tasks.filter(
         position=position, status="completed",
     ).latest("pk")
-    document = order.documents.select_for_update().get(
-        pk=approval.evidence[material], material=material, kind="form", removed_at__isnull=True,
+    doc_ref = approval.evidence.get(material)
+    if isinstance(doc_ref, list):
+        doc_id = doc_ref[-1] if doc_ref else None
+    else:
+        doc_id = doc_ref
+    document = (
+        order.documents.select_for_update()
+        .filter(pk=doc_id, material=material, kind="form", removed_at__isnull=True)
+        .first()
+        if doc_id
+        else None
     )
+    if document is None:
+        raise ValidationError("未找到可加盖电子公章的电子表单，审批尚未完成。")
     try:
         content = files("netbox_oa").joinpath("assets/maintenance-seal.png").read_bytes()
         with Image.open(BytesIO(content)) as image:

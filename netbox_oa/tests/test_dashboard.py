@@ -192,11 +192,17 @@ class MaintenanceTodoListWidgetTests(TestCase):
         self.start()
         for key in (
             "order_correction", "order_review", "order_final",
-            "acceptance_apply", "payment_plan", "payment_eip",
+            "acceptance_apply", "payment_plan", "payment_review", "payment_eip",
         ):
             with self.subTest(key=key):
                 task = self.set_node(key)
-                self.assertEqual(self.post_task(task).status_code, 400)
+                if key in {"payment_review", "payment_eip"}:
+                    html = self.render_widget(acting_user(self, task))
+                    self.assertIn("请前往外购合同模块修正付款状态，保存后将自动推进。", html)
+                response = self.post_task(task)
+                self.assertEqual(response.status_code, 400)
+                if key in {"payment_review", "payment_eip"}:
+                    self.assertIn("外购合同", response.json()["error"])
                 task.refresh_from_db()
                 self.assertEqual(task.status, "pending")
 

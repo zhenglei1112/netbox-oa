@@ -375,6 +375,7 @@ class MaintenanceOrder(MaintenanceChangeLogMixin, WorkflowStateModel):
             ("draft", "未提交"),
             ("submitted", "付款计划已提交"),
             ("requested", "付款申请已提交"),
+            ("paid", "已支付"),
         ),
         verbose_name="付款状态",
     )

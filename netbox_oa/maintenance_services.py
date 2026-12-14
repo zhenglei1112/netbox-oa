@@ -12,7 +12,14 @@ from django.utils import timezone
 from users.models import Group
 
 from .maintenance_contracts import region_ids_from_names, selected_contract
-from .maintenance_flow import FLOW_NAME, MATERIALS, ROLES, build_steps, scan_fill_key
+from .maintenance_flow import (
+    CONTRACT_MANAGED_PAYMENT_STEPS,
+    FLOW_NAME,
+    MATERIALS,
+    ROLES,
+    build_steps,
+    scan_fill_key,
+)
 from .maintenance_materials import (
     COMPANY_FORMS,
     ORDER_FORM_FIELDS,
@@ -603,9 +610,16 @@ def record_form_print(*, pk, actor):
     )
 
 
+CONTRACT_MANAGED_PAYMENT_MESSAGE = (
+    "该环节由外购合同模块自动推进，请前往对应外购合同修正付款状态后保存。"
+)
+
+
 def quick_complete_comment(task):
     """Only review and seal steps without form/signature work support one-click handling."""
     node = task.order.steps_snapshot[task.position]
+    if node.get("key") in CONTRACT_MANAGED_PAYMENT_STEPS:
+        return ""
     if node.get("key") in TASK_SIGNING_NODES:
         return ""
     if task.kind in {"approval", "countersign"}:
@@ -622,20 +636,27 @@ def quick_complete_task(*, pk, actor):
     order, task = _task(pk, actor)
     check_self_approval(order, task, actor)
     task.order = order
+    node = order.steps_snapshot[task.position]
+    if node.get("key") in CONTRACT_MANAGED_PAYMENT_STEPS:
+        raise ValidationError(CONTRACT_MANAGED_PAYMENT_MESSAGE)
     comment = quick_complete_comment(task)
     if not comment:
         raise ValidationError("此节点需要填写、上传或签名，请进入工单详情办理。")
-    return complete_task(pk=pk, actor=actor, comment=comment)
+    return complete_task(pk=pk, actor=actor, comment=comment, allow_contract_managed=False)
 
 
 @transaction.atomic
-def complete_task(*, pk, actor, comment="", external_reference=""):
+def complete_task(
+    *, pk, actor, comment="", external_reference="", allow_contract_managed=True
+):
     _comment(comment)
     order, task = _task(pk, actor)
     check_self_approval(order, task, actor)
     if task.kind in {"approval", "countersign"} and not comment.strip():
         comment = "同意"
     node = order.steps_snapshot[task.position]
+    if not allow_contract_managed and node.get("key") in CONTRACT_MANAGED_PAYMENT_STEPS:
+        raise ValidationError(CONTRACT_MANAGED_PAYMENT_MESSAGE)
     evidence = _materials(order, node)
     if node["key"] == "acceptance_apply":
         from .maintenance_billing import configured, summary
@@ -685,7 +706,9 @@ def complete_task(*, pk, actor, comment="", external_reference=""):
     from .maintenance_seals import stamp_approved_form
 
     stamp_approved_form(order, task, actor)
-    if node["payment"]:
+    if node["key"] == "payment_eip":
+        order.payment_status = "paid"
+    elif node["payment"]:
         order.payment_status = node["payment"]
     _event(
         order,
@@ -768,6 +791,8 @@ def _target(user_id, order):
 def transfer_task(*, pk, actor, user_id, comment):
     _comment(comment, required=True)
     order, task = _task(pk, actor)
+    if order.steps_snapshot[task.position].get("key") in CONTRACT_MANAGED_PAYMENT_STEPS:
+        raise ValidationError(CONTRACT_MANAGED_PAYMENT_MESSAGE)
     target = _target(user_id, order)
     if task.kind in {"approval", "countersign"} and target.pk == order.requester_id:
         raise ValidationError("不能将审批任务转办给工单发起人。")
@@ -802,6 +827,8 @@ def transfer_task(*, pk, actor, user_id, comment):
 def countersign_task(*, pk, actor, user_id, comment):
     _comment(comment, required=True)
     order, task = _task(pk, actor)
+    if order.steps_snapshot[task.position].get("key") in CONTRACT_MANAGED_PAYMENT_STEPS:
+        raise ValidationError(CONTRACT_MANAGED_PAYMENT_MESSAGE)
     if task.kind != "approval":
         raise ValidationError("只能在审核节点后增加会签。")
     check_self_approval(order, task, actor)

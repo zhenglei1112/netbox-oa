@@ -1,6 +1,9 @@
         {% if detail.applicant_signature_required %}<p>申请人须完成手写签名后提交工单。修改表单后请重新签名。</p>{% endif %}
         {% if detail.can_mobile_sign %}{% include 'netbox_oa/maintenance/signature_widget.html' %}{% endif %}
-        {% if detail.current.kind == 'external' %}{{ action_form.external_reference.as_field_group }}{% endif %}
-        {% if detail.payment_contract_stage %}
+        {% if detail.current.kind == 'external' and not detail.contract_managed_payment %}{{ action_form.external_reference.as_field_group }}{% endif %}
+        {% if detail.contract_managed_payment %}
+          <p class="alert alert-info mb-2" data-oa-notice="info" role="status">本环节不在 OA 中手动提交，请前往外购合同模块修正付款状态（{% if detail.payment_application %}改为“已支付”{% else %}改为“已提交”{% endif %}），保存后系统将自动推进。</p>
+          {% if detail.payment_contract_url %}<a class="btn btn-primary" href="{{ detail.payment_contract_url }}">前往外购合同</a>{% else %}<button class="btn btn-primary" type="button" disabled>前往外购合同</button><p data-oa-notice="warning">{{ detail.payment_contract_error }}</p>{% endif %}
+        {% elif detail.payment_contract_stage %}
           {% if detail.payment_contract_url %}<a class="btn btn-ghost-primary" href="{{ detail.payment_contract_url }}">付款信息</a>{% else %}<button class="btn btn-ghost-primary" type="button" disabled>付款信息</button><p data-oa-notice="warning">{{ detail.payment_contract_error }}</p>{% endif %}
         {% endif %}

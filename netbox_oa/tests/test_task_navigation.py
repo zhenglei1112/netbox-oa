@@ -84,14 +84,24 @@ class TaskNavigationTests(TestCase):
 
     def finish_payment(self, tab):
         self.reach("payment_eip")
-        for material, state in self.order.steps_snapshot[self.current().position]["required"]:
-            self.upload(material, state)
-        self.client.force_login(acting_user(self))
-        response = self.client.post(reverse(
-            "plugins:netbox_oa:maintenancetask_action", args=[self.current().pk, "complete"],
+        task = self.current()
+        actor = acting_user(self, task)
+        self.client.force_login(actor)
+        blocked = self.client.post(reverse(
+            "plugins:netbox_oa:maintenancetask_action", args=[task.pk, "complete"],
         ), {"comment": "付款申请完成", "external_reference": "EIP-NAVIGATION",
-            "return_query": f"tab={tab}"}, follow=True)
+            "return_query": f"tab={tab}"})
+        self.assertEqual(blocked.status_code, 400)
+        services.complete_task(
+            pk=task.pk,
+            actor=actor,
+            comment="付款已支付，校验通过，自动流转。",
+            external_reference="NetBox付款记录 #1（已支付）：EIP-NAVIGATION",
+        )
+        response = self.client.get(
+            reverse("plugins:netbox_oa:maintenance_workbench_v2"), {"tab": tab}
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["tab"], tab)
         self.assertIsNone(response.context["detail"])
-        self.assertContains(response, "本阶段办理完成。")
+        self.assertEqual(response.context["total"], 0)

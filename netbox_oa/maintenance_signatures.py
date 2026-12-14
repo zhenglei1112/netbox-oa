@@ -123,12 +123,15 @@ def capture_audit_actor(actor):
 
 
 def order_form(order, material="order"):
+    from .maintenance_flow import MATERIALS
+
     latest = order.documents.filter(
         material=material, removed_at__isnull=True
     ).order_by("-version").first()
     source = latest.source_document if latest and latest.kind == "scan" else latest
     if not source or source.kind != "form":
-        raise ValidationError("请先保存维护服务工单表单。")
+        label = dict(MATERIALS).get(material, "维护服务工单")
+        raise ValidationError(f"请先保存{label}表单。")
     return source
 
 

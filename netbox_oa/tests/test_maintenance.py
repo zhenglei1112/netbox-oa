@@ -287,7 +287,7 @@ class MaintenanceTests(TestCase):
         order = MaintenanceOrder.objects.get(pk=self.order.pk)
         self.assertEqual(visited, {key for key, _ in STAGES})
         self.assertEqual(order.status, "completed")
-        self.assertEqual(order.payment_status, "requested")
+        self.assertEqual(order.payment_status, "paid")
         self.assertIsNotNone(order.completed_at)
         self.assertEqual(
             order.tasks.count(), sum(not node.get("return_only") for node in order.steps_snapshot)
@@ -360,8 +360,9 @@ class MaintenanceTests(TestCase):
         self.assertIn("手写签名", by_key["acceptance_review"]["rules"][0])
         self.assertIn("自动", by_key["acceptance_company"]["rules"][-1])
         self.assertIn("合同详情页", by_key["payment_plan"]["rules"][0])
-        self.assertEqual(by_key["payment_eip"]["completion_label"], "工单完成；付款申请已提交")
-        self.assertContains(response, "付款申请已提交 · 工单完成")
+        self.assertEqual(by_key["payment_eip"]["completion_label"], "工单完成；付款已支付")
+        self.assertFalse(by_key["payment_review"]["allows_countersign"])
+        self.assertContains(response, "付款已支付 · 工单完成")
         self.assertNotContains(response, "不代表已付款或已收款")
         self.assertNotContains(response, "已确认收款 · 工单完成")
         self.assertNotContains(response, "实际付款及收款确认完成后")
@@ -474,7 +475,7 @@ class MaintenanceTests(TestCase):
         self.complete()
         order.refresh_from_db()
         self.assertEqual(order.status, "completed")
-        self.assertEqual(order.payment_status, "requested")
+        self.assertEqual(order.payment_status, "paid")
 
     def test_payment_plan_can_submit_without_payment_selection(self):
         self.reach("payment_plan")
@@ -584,18 +585,62 @@ class MaintenanceTests(TestCase):
         self.assertEqual(MaintenanceEvent.objects.count(), events)
         self.assertEqual(StateLog.objects.for_(task).count(), 0)
 
-    def test_payment_submission_waits_for_countersign(self):
+    def test_contract_managed_payment_steps_disallow_transfer_and_countersign(self):
         self.reach("payment_review")
         target = self.worker("payment_reviewer")
-        services.countersign_task(
-            pk=self.current().pk, actor=acting_user(self), user_id=target.pk, comment="增加复核"
-        )
+        review_task = self.current()
+        with self.assertRaises(ValidationError):
+            services.countersign_task(
+                pk=review_task.pk, actor=acting_user(self), user_id=target.pk, comment="增加复核"
+            )
+        with self.assertRaises(ValidationError):
+            services.transfer_task(
+                pk=review_task.pk, actor=acting_user(self), user_id=target.pk, comment="转办复核"
+            )
         self.complete()
-        self.assertEqual(MaintenanceOrder.objects.get(pk=self.order.pk).payment_status, "draft")
-        services.complete_task(pk=self.current().pk, actor=target, comment="复核通过")
-        order = MaintenanceOrder.objects.get(pk=self.order.pk)
-        self.assertEqual(order.payment_status, "submitted")
-        self.assertEqual(order.stage, "payment")
+        eip_task = self.current()
+        with self.assertRaises(ValidationError):
+            services.transfer_task(
+                pk=eip_task.pk, actor=acting_user(self), user_id=target.pk, comment="转办付款"
+            )
+
+    def test_legacy_scan_material_order_senior_seal_can_stamp_form(self):
+        self.reach("order_senior_seal")
+        self.order.refresh_from_db()
+        task = self.current()
+        pos = task.position
+        steps = list(self.order.steps_snapshot)
+        self.assertEqual(steps[pos]["key"], "order_senior_seal")
+        steps[pos] = {**steps[pos], "scan_material": "order"}
+        self.order.steps_snapshot = steps
+        self.order.save(update_fields=["steps_snapshot"])
+        services.complete_task(pk=task.pk, actor=acting_user(self, task), comment="同意")
+        task.refresh_from_db()
+        self.assertIsInstance(task.evidence["order"], list)
+        order_doc = self.order.documents.get(material="order", kind="form")
+        self.assertTrue(order_doc.electronic_seal)
+
+    def test_stamp_approved_form_raises_when_target_form_missing(self):
+        from netbox_oa.maintenance_seals import stamp_approved_form
+
+        self.reach("order_senior_seal")
+        self.order.refresh_from_db()
+        task = self.current()
+        task.evidence = {"order": []}
+        with self.assertRaisesMessage(ValidationError, "未找到可加盖电子公章的电子表单"):
+            stamp_approved_form(self.order, task, acting_user(self, task))
+
+    def test_acceptance_signature_requires_acceptance_form_message(self):
+        from netbox_oa import maintenance_signatures as signing
+
+        self.reach("order_senior_seal")
+        self.complete()
+        task = self.current()
+        self.assertEqual(
+            self.order.steps_snapshot[task.position]["key"], "acceptance_apply"
+        )
+        with self.assertRaisesMessage(ValidationError, "请先保存工单服务验收单表单。"):
+            signing.create_session(pk=task.pk, actor=self.actor)
 
     def test_stage_change_blocks_modification_of_previous_material(self):
         self.reach("acceptance_apply")

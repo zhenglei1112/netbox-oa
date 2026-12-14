@@ -80,6 +80,7 @@ class CurrentFlowTests(TestCase):
                 "draft",
                 "submitted",
                 "requested",
+                "paid",
             },
         )
 
