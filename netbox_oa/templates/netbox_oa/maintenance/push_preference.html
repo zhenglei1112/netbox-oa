@@ -1,15 +1,20 @@
 {% extends 'base/layout.html' %}
 {% block title %}消息推送设置{% endblock %}
 {% block content %}
+<style>
+  html:has(#oa-push-settings) { scrollbar-gutter: stable; }
+  #oa-push-settings:has(input[name="push_provider"][value="hotify"]:checked) .oa-bark-fields,
+  #oa-push-settings:not(:has(input[name="push_provider"][value="hotify"]:checked)) .oa-hotify-fields { display: none; }
+</style>
 {% include 'netbox_oa/inc/notifications.html' %}
 <div class="row justify-content-center">
   <div class="col-lg-8">
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title mb-0">消息推送设置（Bark，仅支持IOS系统）</h2>
+        <h2 class="card-title mb-0">消息推送设置</h2>
       </div>
       <div class="card-body">
-        <form method="post" novalidate>
+        <form id="oa-push-settings" method="post" novalidate>
           {% csrf_token %}
           {% if form.non_field_errors %}
           <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
@@ -21,10 +26,39 @@
             {% if form.enabled.errors %}<div class="text-danger small mt-1">{{ form.enabled.errors }}</div>{% endif %}
           </div>
 
-          <div class="mb-3">
+          <fieldset class="mb-3">
+            <legend class="form-label">{{ form.push_provider.label }}</legend>
+            <div class="d-flex flex-wrap align-items-center gap-3">
+              {# NetBox's generic input widget adds form-control padding to radio inputs. #}
+              {% for radio in form.push_provider %}
+                <label class="d-inline-flex align-items-center gap-2 text-nowrap mb-0" for="{{ radio.id_for_label }}">
+                  <input type="radio" class="form-check-input m-0" id="{{ radio.id_for_label }}"
+                         name="{{ form.push_provider.html_name }}" value="{{ radio.data.value }}"
+                         {% if radio.data.selected %}checked{% endif %} required>
+                  <span>{{ radio.choice_label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+            {% if form.push_provider.errors %}<div class="text-danger small mt-1">{{ form.push_provider.errors }}</div>{% endif %}
+          </fieldset>
+
+          <div class="mb-3 oa-bark-fields">
             <label class="form-label" for="{{ form.bark_device_key.id_for_label }}">{{ form.bark_device_key.label }}</label>
             {{ form.bark_device_key }}
             {% if form.bark_device_key.errors %}<div class="text-danger small mt-1">{{ form.bark_device_key.errors }}</div>{% endif %}
+          </div>
+
+          <div class="oa-hotify-fields">
+            <div class="mb-3">
+              <label class="form-label" for="{{ form.hotify_server_url.id_for_label }}">{{ form.hotify_server_url.label }}</label>
+              {{ form.hotify_server_url }}
+              {% if form.hotify_server_url.errors %}<div class="text-danger small mt-1">{{ form.hotify_server_url.errors }}</div>{% endif %}
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="{{ form.hotify_device_uuid.id_for_label }}">{{ form.hotify_device_uuid.label }}</label>
+              {{ form.hotify_device_uuid }}
+              {% if form.hotify_device_uuid.errors %}<div class="text-danger small mt-1">{{ form.hotify_device_uuid.errors }}</div>{% endif %}
+            </div>
           </div>
 
           <hr class="my-4">

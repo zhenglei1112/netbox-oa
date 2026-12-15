@@ -1,5 +1,6 @@
+import re
 from datetime import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
@@ -13,6 +14,7 @@ from netbox.models import ChangeLoggedModel
 from utilities.querysets import RestrictedQuerySet
 
 from .choices import TaskStatus, WorkflowStatus
+from .hotify import clean_hotify_server
 from .maintenance_flow import DOCUMENT_MATERIALS, ROLES, STAGES
 from .storage import MaintenanceDocumentStorage
 from .validators import validate_payload, validate_service_types, validate_steps
@@ -783,8 +785,31 @@ class MaintenanceLink(MaintenanceChangeLogMixin, ChangeLoggedModel):
         ]
 
 
+def clean_hotify_target(value, *, required):
+    target = (value or "").strip()
+    if not required and not target:
+        return ""
+    if target != "key1" and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,31}", target):
+        return target
+    try:
+        device = UUID(target)
+    except ValueError:
+        device = None
+    if device and device.int and str(device) == target.lower():
+        return str(device)
+    raise ValidationError(
+        {
+            "hotify_device_uuid": (
+                "请填写有效的设备 UUID 或别名。别名限 2–32 位小写字母、数字和连字符，"
+                "不能以连字符开头。请勿填写主凭证 key1。"
+            )
+        }
+    )
+
+
 class MaintenancePushPreference(models.Model):
     _netbox_private = True
+    PROVIDERS = (("bark", "Bark（iOS）"), ("hotify", "Hotify（鸿蒙）"))
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -793,32 +818,57 @@ class MaintenancePushPreference(models.Model):
         verbose_name="用户",
     )
     enabled = models.BooleanField(default=False, verbose_name="启用消息推送")
-    bark_device_key = models.CharField(
-        max_length=255, blank=True, verbose_name="Bark 设备 Key"
+    push_provider = models.CharField(
+        max_length=16, choices=PROVIDERS, default="bark", verbose_name="推送方式"
     )
+    hotify_server_url = models.CharField(
+        max_length=512, blank=True, verbose_name="Hotify 服务器地址"
+    )
+    hotify_device_uuid = models.CharField(
+        max_length=36, blank=True, verbose_name="Hotify 设备 UUID"
+    )
+    bark_device_key = models.CharField(max_length=255, blank=True, verbose_name="Bark 设备 Key")
     window_enabled = models.BooleanField(default=False, verbose_name="限制推送时段")
     window_start = models.TimeField(default=time(8, 30), verbose_name="允许推送开始时间")
     window_end = models.TimeField(default=time(18, 0), verbose_name="允许推送结束时间")
-    delay_outside_window = models.BooleanField(
-        default=True, verbose_name="禁止时段结束后延迟推送"
-    )
+    delay_outside_window = models.BooleanField(default=True, verbose_name="禁止时段结束后延迟推送")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name = "消息推送设置"
         verbose_name_plural = "消息推送设置"
 
-    def clean(self):
-        super().clean()
-        self.bark_device_key = (self.bark_device_key or "").strip()
-        if self.bark_device_key and any(
-            ch.isspace() or ch in "/?#" for ch in self.bark_device_key
-        ):
+    def validate_channel(self, *, required=True):
+        """Return normalized fields without changing the preference."""
+        if self.push_provider == "hotify":
+            server = clean_hotify_server(self.hotify_server_url, required=required)
+            target = clean_hotify_target(self.hotify_device_uuid, required=required)
+            return {"hotify_server_url": server, "hotify_device_uuid": target}
+        if self.push_provider != "bark":
+            raise ValidationError({"push_provider": "请选择推送方式。"})
+        key = (self.bark_device_key or "").strip()
+        if any(ch.isspace() or ch in "/?#" for ch in key):
             raise ValidationError(
                 {"bark_device_key": "请仅填写 Bark 设备 Key，不要包含服务器地址、斜杠或空格。"}
             )
-        if self.enabled and not self.bark_device_key:
-            raise ValidationError({"bark_device_key": "启用消息推送时请填写 Bark 设备 Key。"})
+        if required and not key:
+            raise ValidationError({"bark_device_key": "请填写 Bark 设备 Key。"})
+        return {"bark_device_key": key}
+
+    @property
+    def push_ready(self):
+        if not self.enabled:
+            return False
+        try:
+            self.validate_channel()
+        except ValidationError:
+            return False
+        return True
+
+    def clean(self):
+        super().clean()
+        for field, value in self.validate_channel(required=self.enabled).items():
+            setattr(self, field, value)
         if self.window_enabled and self.window_start == self.window_end:
             raise ValidationError({"window_end": "允许推送的开始时间与结束时间不能相同。"})
 

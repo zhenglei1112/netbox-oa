@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from netbox.forms.mixins import ChangelogMessageMixin
 from users.models import Group
 
+from .hotify import hotify_server_urls
 from .maintenance_contracts import (
     contract_values,
     purchase_contracts,
@@ -448,17 +449,36 @@ class MaintenanceLinkForm(StyledForm, forms.Form):
 
 
 class MaintenancePushPreferenceForm(StyledForm, forms.ModelForm):
+    push_provider = forms.ChoiceField(
+        label="推送方式", choices=MaintenancePushPreference.PROVIDERS, widget=forms.RadioSelect
+    )
+
     class Meta:
         model = MaintenancePushPreference
+        labels = {"hotify_device_uuid": "Hotify 设备 UUID 或别名"}
         fields = [
             "enabled",
+            "push_provider",
             "bark_device_key",
+            "hotify_server_url",
+            "hotify_device_uuid",
             "window_enabled",
             "window_start",
             "window_end",
             "delay_outside_window",
         ]
         widgets = {
+            "hotify_server_url": forms.URLInput(
+                attrs={"placeholder": "https://hotify.example.com", "autocapitalize": "none"}
+            ),
+            "hotify_device_uuid": forms.TextInput(
+                attrs={
+                    "autocomplete": "off",
+                    "placeholder": "例如：sang 或 123e4567-e89b-42d3-a456-426614174000",
+                    "autocapitalize": "none",
+                    "spellcheck": "false",
+                }
+            ),
             "bark_device_key": forms.TextInput(
                 attrs={"placeholder": "例如：aBcDeFgHiJkLmN", "autocomplete": "off"}
             ),
@@ -466,8 +486,28 @@ class MaintenancePushPreferenceForm(StyledForm, forms.ModelForm):
             "window_end": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
         }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, data=None, **kwargs):
+        if data is not None:
+            data = data.copy()
+            data.setdefault("push_provider", "bark")
+            if data["push_provider"] == "hotify":
+                data["hotify_server_url"] = data.get("hotify_server_url", "").strip().rstrip("/")
+        super().__init__(data, **kwargs)
+        servers = hotify_server_urls()
+        if servers is not None:
+            prompt = "请选择服务器" if servers else "管理员配置的 Hotify 地址无效"
+            self.fields["hotify_server_url"].widget = forms.Select(
+                choices=[("", prompt)] + [(url, url) for url in servers]
+            )
+        if self.is_bound:
+            # Preserve saved settings even if a hidden input is missing or stale.
+            inactive = (
+                ("bark_device_key",)
+                if data["push_provider"] == "hotify"
+                else ("hotify_server_url", "hotify_device_uuid")
+            )
+            for name in inactive:
+                self.data[name] = self.initial.get(name, "")
         self.fields["window_start"].input_formats = ["%H:%M", "%H:%M:%S"]
         self.fields["window_end"].input_formats = ["%H:%M", "%H:%M:%S"]
         self.style_fields()

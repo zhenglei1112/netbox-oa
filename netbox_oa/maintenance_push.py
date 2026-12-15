@@ -1,16 +1,19 @@
-"""Bark push notification scheduling and delivery for maintenance tasks."""
+"""Push notification scheduling and delivery for maintenance tasks."""
 
 import json
 import logging
 from datetime import datetime, timedelta
+from http.client import HTTPException
+from math import isfinite
 from urllib import error as urllib_error
 from urllib import request as urllib_request
+from urllib.parse import urlencode
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from .hotify import PrivateAddressError, PublicHTTPSHandler, hotify_server_urls
 from .models import (
     MaintenanceOrder,
     MaintenancePushDelivery,
@@ -21,7 +24,7 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_BARK_SERVER_URL = "https://api.day.app"
-DEFAULT_BARK_TIMEOUT = 5
+DEFAULT_PUSH_TIMEOUT = 5
 
 REASON_LABELS = {
     "assigned": "待办",
@@ -30,7 +33,11 @@ REASON_LABELS = {
 }
 
 
-class BarkPushError(RuntimeError):
+class PushError(RuntimeError):
+    """Safe to display and log without exposing credentials."""
+
+
+class BarkPushError(PushError):
     """Raised when the Bark server rejects or fails a push request."""
 
 
@@ -43,26 +50,17 @@ def bark_server_url():
     return raw.rstrip("/")
 
 
-def bark_timeout():
-    value = _plugin_settings().get("bark_timeout", DEFAULT_BARK_TIMEOUT)
+def push_timeout(provider):
+    value = _plugin_settings().get(f"{provider}_timeout", DEFAULT_PUSH_TIMEOUT)
     try:
         timeout = float(value)
-    except (TypeError, ValueError):
-        return DEFAULT_BARK_TIMEOUT
-    return timeout if timeout > 0 else DEFAULT_BARK_TIMEOUT
+    except (TypeError, ValueError, OverflowError):
+        return DEFAULT_PUSH_TIMEOUT
+    return timeout if isfinite(timeout) and timeout > 0 else DEFAULT_PUSH_TIMEOUT
 
 
 def site_base_url():
     return (_plugin_settings().get("site_base_url") or "").strip().rstrip("/")
-
-
-def clean_device_key(value):
-    key = (value or "").strip()
-    if not key:
-        raise ValidationError("请填写 Bark 设备 Key。")
-    if any(ch.isspace() or ch in "/?#" for ch in key):
-        raise ValidationError("请仅填写 Bark 设备 Key，不要包含服务器地址、斜杠或空格。")
-    return key
 
 
 def in_push_window(preference, now=None):
@@ -111,7 +109,7 @@ def eligible_preferences(task, *, actor_id=None, target_user_ids=None):
     queryset = MaintenancePushPreference.objects.select_related("user").filter(
         enabled=True,
         user__is_active=True,
-    ).exclude(bark_device_key="")
+    )
     if target_user_ids is not None:
         queryset = queryset.filter(user_id__in=target_user_ids)
     elif task.assigned_user_id:
@@ -122,7 +120,11 @@ def eligible_preferences(task, *, actor_id=None, target_user_ids=None):
         return []
     if actor_id is not None:
         queryset = queryset.exclude(user_id=actor_id)
-    return [pref for pref in queryset.distinct() if user_can_handle_task(task, pref.user)]
+    return [
+        pref
+        for pref in queryset.distinct()
+        if pref.push_ready and user_can_handle_task(task, pref.user)
+    ]
 
 
 def build_push_payload(task, reason):
@@ -159,14 +161,13 @@ def send_bark_message(*, device_key, title, body, url="", group="netbox-oa"):
         method="POST",
     )
     try:
-        with urllib_request.urlopen(req, timeout=bark_timeout()) as resp:
+        with urllib_request.urlopen(req, timeout=push_timeout("bark")) as resp:
             status_code = getattr(resp, "status", 200)
             raw = resp.read().decode("utf-8", errors="replace")
     except urllib_error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise BarkPushError(f"Bark 服务返回错误（HTTP {exc.code}）：{detail[:200]}") from exc
-    except (urllib_error.URLError, TimeoutError, OSError) as exc:
-        raise BarkPushError(f"无法连接 Bark 服务：{exc}") from exc
+        raise BarkPushError(f"Bark 服务返回错误（HTTP {exc.code}）。") from None
+    except (OSError, HTTPException):
+        raise BarkPushError("无法连接 Bark 服务。") from None
 
     if status_code >= 400:
         raise BarkPushError(f"Bark 服务返回异常状态（HTTP {status_code}）。")
@@ -176,18 +177,69 @@ def send_bark_message(*, device_key, title, body, url="", group="netbox-oa"):
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, dict) and parsed.get("code") not in (None, 200):
-            raise BarkPushError(f"Bark 推送失败：{parsed.get('message') or parsed.get('code')}")
+            raise BarkPushError("Bark 推送失败，请检查设备 Key。")
 
 
-def send_test_push(user, device_key):
-    key = clean_device_key(device_key)
+class _NoRedirect(urllib_request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise PushError("Hotify 服务不允许重定向。")
+
+
+def send_hotify_message(*, preference, title, body, url=""):
+    if preference.push_provider != "hotify":
+        raise PushError("未选择 Hotify 推送。")
+    channel = preference.validate_channel()
+    params = {"title": title, "body": body, "group": "netbox-oa"}
+    if url:
+        params["url"] = url
+    endpoint = f"{channel['hotify_server_url']}/{channel['hotify_device_uuid']}"
+    req = urllib_request.Request(
+        f"{endpoint}?{urlencode(params)}", method="POST", headers={"Content-Length": "0"}
+    )
+    handlers = [_NoRedirect]
+    if hotify_server_urls() is None:
+        handlers.extend([urllib_request.ProxyHandler({}), PublicHTTPSHandler])
+    opener = urllib_request.build_opener(*handlers)
+    try:
+        with opener.open(req, timeout=push_timeout("hotify")) as resp:
+            if resp.status != 200:
+                raise PushError(f"Hotify 服务返回异常状态（HTTP {resp.status}）。")
+            result = json.loads(resp.read(65536))
+    except urllib_error.HTTPError as exc:
+        raise PushError(f"Hotify 服务返回错误（HTTP {exc.code}）。") from None
+    except PrivateAddressError:
+        raise PushError("Hotify 地址未解析到公网，内网服务需管理员配置。") from None
+    except (ValueError, HTTPException):
+        raise PushError("Hotify 服务响应无效。") from None
+    except OSError:
+        raise PushError("无法连接 Hotify 服务或请求超时。") from None
+    if not isinstance(result, dict) or result.get("code") != 200:
+        raise PushError("Hotify 推送失败，请检查服务器和设备 UUID 或别名。")
+    message = str(result.get("message", "")).strip().lower()
+    if "saved but push failed" in message:
+        raise PushError("Hotify 已保存消息，但离线推送失败。")
+    if message != "success":
+        raise PushError("Hotify 未确认推送成功。")
+
+
+def send_push(preference, *, title, body, url=""):
+    if preference.push_provider == "hotify":
+        send_hotify_message(preference=preference, title=title, body=body, url=url)
+    else:
+        channel = preference.validate_channel()
+        send_bark_message(device_key=channel["bark_device_key"], title=title, body=body, url=url)
+
+
+def send_test_push(user, preference):
     username = user.get_full_name() or user.get_username()
-    send_bark_message(
-        device_key=key,
+    provider = "Hotify" if preference.push_provider == "hotify" else "Bark"
+    send_push(
+        preference,
         title="NetBox OA 消息推送测试",
-        body=f"账号 {username} 已成功连通 Bark 推送服务。",
+        body=f"账号 {username} 已成功连通 {provider} 推送服务。",
         url=site_base_url(),
     )
+    return provider
 
 
 def _get_rq_queue():
@@ -219,7 +271,7 @@ def _enqueue_delivery(delivery, *, immediate):
             return
         except Exception:
             logger.warning(
-                "Failed to schedule Bark push delivery %s via django-rq",
+                "Failed to schedule push delivery %s via django-rq",
                 delivery.pk,
                 exc_info=True,
             )
@@ -284,7 +336,7 @@ def schedule_task_notifications_on_commit(
                 target_user_ids=target_user_ids,
             )
         except Exception:
-            logger.exception("Failed to schedule Bark push notifications for task %s", task_id)
+            logger.exception("Failed to schedule push notifications for task %s", task_id)
 
     transaction.on_commit(_callback)
 
@@ -303,9 +355,9 @@ def deliver_push(delivery_id, *, now=None):
         if delivery.status != "pending":
             return delivery.status
         pref = MaintenancePushPreference.objects.filter(user_id=delivery.user_id).first()
-        if not pref or not pref.enabled or not pref.bark_device_key:
+        if not pref or not pref.push_ready:
             delivery.status = "skipped"
-            delivery.error = "用户已关闭推送或未配置设备 Key。"
+            delivery.error = "用户已关闭推送或当前推送配置无效。"
             delivery.save(update_fields=["status", "error"])
             return "skipped"
         if not user_can_handle_task(delivery.task, delivery.user):
@@ -325,7 +377,6 @@ def deliver_push(delivery_id, *, now=None):
                 return "skipped"
         else:
             rescheduled = None
-            device_key = pref.bark_device_key
             title, body, url = delivery.title, delivery.body, delivery.url
 
     if rescheduled is not None:
@@ -333,13 +384,13 @@ def deliver_push(delivery_id, *, now=None):
         return "rescheduled"
 
     try:
-        send_bark_message(device_key=device_key, title=title, body=body, url=url)
-    except BarkPushError as exc:
+        send_push(pref, title=title, body=body, url=url)
+    except PushError as exc:
         MaintenancePushDelivery.objects.filter(pk=delivery_id, status="pending").update(
             status="failed",
             error=str(exc)[:1000],
         )
-        logger.warning("Bark push delivery %s failed: %s", delivery_id, exc)
+        logger.warning("%s push delivery %s failed: %s", pref.push_provider, delivery_id, exc)
         return "failed"
 
     MaintenancePushDelivery.objects.filter(pk=delivery_id, status="pending").update(

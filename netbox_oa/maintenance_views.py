@@ -56,7 +56,7 @@ from .maintenance_materials import (
 )
 from .maintenance_payments import payment_context
 from .maintenance_presentation import InboxPresentation
-from .maintenance_push import BarkPushError, send_test_push
+from .maintenance_push import PushError, send_test_push
 from .maintenance_signatures import print_signatures
 from .maintenance_v2 import handling_guide
 from .models import (
@@ -650,16 +650,19 @@ class MaintenancePushPreferenceView(LoginRequiredMixin, View):
         preference = self._preference(request.user)
         form = MaintenancePushPreferenceForm(request.POST, instance=preference)
         if request.POST.get("action") == "test":
-            device_key = (
-                request.POST.get("bark_device_key") or preference.bark_device_key or ""
-            ).strip()
+            test_pref = MaintenancePushPreference(
+                push_provider=request.POST.get("push_provider", "bark"),
+                bark_device_key=request.POST.get("bark_device_key", ""),
+                hotify_server_url=request.POST.get("hotify_server_url", ""),
+                hotify_device_uuid=request.POST.get("hotify_device_uuid", ""),
+            )
             try:
-                send_test_push(request.user, device_key)
-            except (ValidationError, BarkPushError) as exc:
+                provider = send_test_push(request.user, test_pref)
+            except (ValidationError, PushError) as exc:
                 error = "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
                 messages.error(request, error)
                 return self._render(request, form, status=400)
-            messages.success(request, "测试推送已发送，请在 Bark 客户端查收。")
+            messages.success(request, f"测试推送已发送，请在 {provider} 客户端查收。")
             return self._render(request, form)
         if form.is_valid():
             saved = form.save(commit=False)
@@ -667,6 +670,7 @@ class MaintenancePushPreferenceView(LoginRequiredMixin, View):
             saved.save()
             messages.success(request, "消息推送设置已保存。")
             return redirect("plugins:netbox_oa:maintenance_push_preference")
+        messages.error(request, "消息推送设置未保存，请检查填写内容。")
         return self._render(request, form, status=400)
 
 
@@ -913,9 +917,8 @@ class MaintenanceWorkbenchView(LoginRequiredMixin, View):
         context["guide_collapsed"] = getattr(request.user, "config", {}).get(
             GUIDE_COLLAPSED_CONFIG, False
         ) is True
-        context["push_enabled"] = MaintenancePushPreference.objects.filter(
-            user=request.user, enabled=True
-        ).exclude(bark_device_key="").exists()
+        preference = MaintenancePushPreference.objects.filter(user=request.user).first()
+        context["push_enabled"] = bool(preference and preference.push_ready)
         context["guide"] = handling_guide(context["detail"])
         response = render(
             request, "netbox_oa/maintenance/workbench_v2.html", context, status=status

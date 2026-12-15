@@ -4,7 +4,7 @@ from netbox_oa.maintenance_push import flush_due_deliveries
 
 
 class Command(BaseCommand):
-    help = "发送已到期的维护工单延迟 Bark 消息推送。"
+    help = "发送已到期的维护工单延迟消息推送。"
 
     def handle(self, *args, **options):
         summary = flush_due_deliveries()

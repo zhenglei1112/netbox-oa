@@ -295,6 +295,35 @@ PLUGINS_CONFIG = {
 
 升级后执行 `manage.py migrate`、`manage.py collectstatic --no-input`，然后重启 Web 和 worker。
 
+## 维护工单消息推送
+
+升级后执行 `python manage.py migrate`，原有用户继续使用 Bark。鸿蒙用户可在消息推送设置中
+直接填写自己的 [Hotify](https://github.com/sakura-lolipop/HotifyNEXT-Server-Release)
+公网 HTTPS 服务根地址（例如 `https://hotify.example.com:8443`），无需管理员预设地址。
+Web 和 worker 必须能直接访问该服务。发送时校验公网地址及 TLS 证书，不跟随重定向。
+
+如需限制工单内容的发送目的地或使用内网服务，管理员可在 NetBox 的
+`PLUGINS_CONFIG["netbox_oa"]` 中合并以下可选配置，并重启 Web 和 worker。
+
+```python
+"hotify_server_urls": ["https://hotify.example.com"],
+"hotify_timeout": 5,
+"site_base_url": "https://netbox.example.com",
+```
+
+将示例地址替换为实际地址。`hotify_server_urls` 非空时只允许从列表选择受信任的 HTTPS 地址。
+`hotify_timeout` 单独控制 Hotify 请求超时，单位为秒，默认 5 秒。
+`site_base_url` 用于生成工单链接，留空时不附链接。
+
+用户在鸿蒙 Hotify 客户端注册设备后，进入工作台的消息推送设置，选择 Hotify，填写或选择服务器，
+填写设备 UUID 或在 Hotify 设备管理中保存的别名（例如 `sang`），发送测试推送，确认后启用并保存。
+别名由 2–32 位小写字母、数字和连字符组成，不能以连字符开头。更改别名后需同步更新 OA 设置。
+请勿填写主凭证 `key1` 或使用与主凭证相同的别名，否则可能触发广播。
+测试不会保存配置。两个渠道共用推送时段，延迟消息按发送时选中的渠道投递。
+
+Hotify 兼容接口在路径中包含设备 UUID 或别名，查询参数中包含工单内容。请在服务端和反向代理
+关闭或脱敏相关访问日志。设备定向投递不保证历史消息隔离，未确认隔离能力前请分用户部署实例。
+
 ## 安装
 
 使用 NetBox 的 Python 环境安装本项目，不要通过 PyPI 安装同名的 NetBox 包：

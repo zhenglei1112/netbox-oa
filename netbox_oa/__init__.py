@@ -19,6 +19,8 @@ class NetBoxOAConfig(PluginConfig):
         "contract_type_number_codes": DEFAULT_CONTRACT_TYPE_NUMBER_CODES,
         "bark_server_url": "https://api.day.app",
         "bark_timeout": 5,
+        "hotify_server_urls": [],
+        "hotify_timeout": 5,
         "site_base_url": "",
     }
 
